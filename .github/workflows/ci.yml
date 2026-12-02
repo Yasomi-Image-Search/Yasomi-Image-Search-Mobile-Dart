@@ -21,13 +21,23 @@ jobs:
           repository: flutter/flutter
           ref: ab2912035e160d9cad6306df307576da6128ebdb
           path: flutter-sdk
+          sparse-checkout: |
+            bin
+            packages
+            dev
+      - name: Restore pinned SDK version tag
+        working-directory: flutter-sdk
+        run: |
+          git fetch --depth=1 origin refs/tags/3.50.0:refs/tags/3.50.0
+          git describe --exact-match --tags HEAD
       - name: Toolchains
         run: |
           echo "$GITHUB_WORKSPACE/flutter-sdk/bin" >> "$GITHUB_PATH"
           echo "JAVA_HOME=$JAVA_HOME_21_X64" >> "$GITHUB_ENV"
           rustup toolchain install 1.99.1 --profile minimal
           rustup target add aarch64-linux-android armv7-linux-androideabi x86_64-linux-android
-          sdkmanager "platforms;android-36" "build-tools;36.0.0" "ndk;28.2.13676358"
+          echo "$ANDROID_HOME/cmdline-tools/latest/bin" >> "$GITHUB_PATH"
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "build-tools;36.0.0" "ndk;28.2.13676358"
       - working-directory: client
         run: flutter pub get --enforce-lockfile
       - working-directory: client
