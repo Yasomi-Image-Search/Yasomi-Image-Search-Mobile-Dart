@@ -1,0 +1,60 @@
+name: Android native client
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  secrets:
+    uses: Yasomi-Image-Search/.github/.github/workflows/secret-scan.yml@e0891e02d50bc1dbdd488406a68cd2749e928a5b
+  android:
+    needs: secrets
+    runs-on: ubuntu-latest
+    env:
+      RUSTUP_TOOLCHAIN: 1.99.1
+      CARGO_BUILD_JOBS: 2
+      CARGO_INCREMENTAL: 0
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          path: client
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          repository: flutter/flutter
+          ref: ab2912035e160d9cad6306df307576da6128ebdb
+          path: flutter-sdk
+      - name: Toolchains
+        run: |
+          echo "$GITHUB_WORKSPACE/flutter-sdk/bin" >> "$GITHUB_PATH"
+          echo "JAVA_HOME=$JAVA_HOME_21_X64" >> "$GITHUB_ENV"
+          rustup toolchain install 1.99.1 --profile minimal
+          rustup target add aarch64-linux-android armv7-linux-androideabi x86_64-linux-android
+          sdkmanager "platforms;android-36" "build-tools;36.0.0" "ndk;28.2.13676358"
+      - working-directory: client
+        run: flutter pub get --enforce-lockfile
+      - working-directory: client
+        run: dart format --output=none --set-exit-if-changed lib test integration_test
+      - working-directory: client
+        run: flutter analyze
+      - working-directory: client
+        run: flutter test
+      - working-directory: client
+        run: |
+          flutter build apk --release --no-pub
+          flutter build apk --release --split-per-abi --no-pub
+          flutter build appbundle --release --no-pub
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: android-flutter-unsigned-intermediate
+          path: |
+            client/build/app/outputs/flutter-apk/*.apk
+            client/build/app/outputs/bundle/release/*.aab
+          if-no-files-found: error
+      - name: Emulator integration test
+        working-directory: client
+        timeout-minutes: 20
+        run: |
+          sdkmanager "system-images;android-36;google_apis;x86_64" "emulator"
+          echo no | avdmanager create avd --name yasomi-ci --package "system-images;android-36;google_apis;x86_64" --device pixel_6 --force
+          "$ANDROID_HOME/emulator/emulator" -avd yasomi-ci -port 5554 -no-window -gpu swiftshader_indirect -no-audio -no-snapshot -no-boot-anim &
+          adb wait-for-device
+          timeout 180 bash -c 'until adb shell getprop sys.boot_completed | tr -d "\r" | grep -q 1; do sleep 2; done'
+          flutter test integration_test -d emulator-5554

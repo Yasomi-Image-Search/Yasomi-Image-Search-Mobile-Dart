@@ -1,0 +1,274 @@
+import 'dart:convert';
+import 'dart:typed_data';
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import 'rust/api/simple.dart' as native;
+import 'rust/frb_generated.dart';
+
+typedef Json = Map<String, dynamic>;
+
+final _publicMetadataProviders = <String>{
+  'openverse',
+  'nasa',
+  'artic',
+  'wikimedia',
+  'safebooru',
+  'wallhaven',
+  'archive',
+  'met',
+};
+void _readStoragePolicies(List<Json> providers) {
+  final allowed = providers
+      .where((p) {
+        final policy = p['policy'];
+        return policy is Map
+            ? policy['store_public_metadata'] == true
+            : _publicMetadataProviders.contains(p['id']);
+      })
+      .map((p) => p['id'])
+      .whereType<String>()
+      .toSet();
+  _publicMetadataProviders
+    ..clear()
+    ..addAll(allowed.difference({'pinterest', 'giphy', 'klipy'}));
+}
+
+bool permittedLibraryMedia(Json item) {
+  if (item['provider'] is! String ||
+      !RegExp(r'^[a-z0-9_-]{1,64}$').hasMatch(item['provider'] as String) ||
+      !_publicMetadataProviders.contains(item['provider']) ||
+      item['id'] is! String ||
+      (item['id'] as String).isEmpty ||
+      (item['id'] as String).length > 256 ||
+      item['title'] is! String ||
+      (item['title'] as String).length > 4096) {
+    return false;
+  }
+  if (item['source_url'] is! String ||
+      publicHttps(item['source_url'] as String) == null) {
+    return false;
+  }
+  for (final key in [
+    'description',
+    'author',
+    'author_url',
+    'preview_url',
+    'original_url',
+    'license',
+    'attribution',
+    'published_at',
+  ]) {
+    if (item[key] != null && item[key] is! String) return false;
+  }
+  for (final key in ['width', 'height']) {
+    if (item[key] != null &&
+        (item[key] is! int ||
+            (item[key] as int) <= 0 ||
+            (item[key] as int) > 100000)) {
+      return false;
+    }
+  }
+  final tags = item['tags'];
+  if (tags != null &&
+      (tags is! List ||
+          tags.length > 256 ||
+          tags.any((tag) => tag is! String || tag.length > 128))) {
+    return false;
+  }
+  return true;
+}
+
+// Persist only the public media schema. Provider-specific objects and credentials
+// never belong in library backups, including nested duplicate source records.
+Json? publicLibraryRecord(Json item) {
+  if (!permittedLibraryMedia(item)) return null;
+  const fields = {
+    'provider',
+    'id',
+    'title',
+    'source_url',
+    'description',
+    'author',
+    'author_url',
+    'preview_url',
+    'original_url',
+    'license',
+    'attribution',
+    'published_at',
+    'width',
+    'height',
+    'format',
+    'media_type',
+    'file_size',
+    'tags',
+    'rating',
+    'download_allowed',
+  };
+  final record = <String, dynamic>{
+    for (final entry in item.entries)
+      if (fields.contains(entry.key)) entry.key: entry.value,
+    'metadata': <String, dynamic>{},
+  };
+  final sources = item['_sources'];
+  if (sources is List) {
+    record['_sources'] = sources
+        .whereType<Json>()
+        .where(permittedLibraryMedia)
+        .map((source) => publicLibraryRecord({...source}..remove('_sources'))!)
+        .toList();
+  }
+  return record;
+}
+
+abstract class Engine {
+  Future<List<Json>> providers();
+  Future<Json> search(
+    String query,
+    String provider,
+    int page, {
+    bool safeOnly = true,
+    List<String> excludedTags = const [],
+    String? requestId,
+  });
+  Future<void> cancelSearch(String requestId) async {}
+  Future<Uint8List> mediaBytes(String url, {String provider = 'openverse'}) =>
+      Future.error(StateError('Native media loading unavailable'));
+  Future<List<Json>> present(
+    List<Json> results,
+    String query,
+    String ordering,
+    List<String> providerOrder,
+  ) => Future.error(StateError('Native result presentation unavailable'));
+  Future<void> configureCache(int bytes, int ttlSeconds) async {}
+  Future<void> clearCache() async {}
+  Future<Json> download(
+    Json media,
+    String directory,
+    String filename,
+    String jobId,
+  ) => Future.error(StateError('Native downloads unavailable'));
+  Future<void> cancelDownload(String jobId) async {}
+  Future<Json> downloadProgress(String jobId) async => {};
+}
+
+final engineProvider = Provider<Engine>((ref) => NativeEngine());
+final providersProvider = FutureProvider<List<Json>>(
+  (ref) => ref.watch(engineProvider).providers(),
+);
+
+class NativeEngine implements Engine {
+  static Future<void> initialize() async {
+    await RustLib.init();
+    final prefs = await SharedPreferences.getInstance();
+    await native.configureMediaCache(
+      bytes: (prefs.getInt('cacheMiB') ?? 32).clamp(0, 512) * 1024 * 1024,
+      ttlSeconds: (prefs.getInt('cacheTTL') ?? 300).clamp(0, 86400),
+    );
+    await NativeEngine().providers();
+  }
+
+  @override
+  Future<List<Json>> providers() async {
+    final providers = (jsonDecode(await native.providersJson()) as List)
+        .cast<Json>();
+    _readStoragePolicies(providers);
+    return providers;
+  }
+
+  @override
+  Future<Json> search(
+    String query,
+    String provider,
+    int page, {
+    bool safeOnly = true,
+    List<String> excludedTags = const [],
+    String? requestId,
+  }) async => jsonDecode(
+    await native.searchCancellableJson(
+      jobId: requestId ?? DateTime.now().microsecondsSinceEpoch.toString(),
+      request: jsonEncode({
+        'protocol_version': 1,
+        'query': query,
+        'providers': [provider],
+        'page': page,
+        'safe_only': safeOnly,
+        'excluded_tags': excludedTags,
+      }),
+    ),
+  ) as Json;
+  @override
+  Future<void> cancelSearch(String requestId) async {
+    await native.cancelSearch(jobId: requestId);
+  }
+
+  @override
+  Future<Uint8List> mediaBytes(String url, {String provider = 'openverse'}) =>
+      native.mediaBytes(provider: provider, url: url);
+  @override
+  Future<void> configureCache(int bytes, int ttlSeconds) =>
+      native.configureMediaCache(bytes: bytes, ttlSeconds: ttlSeconds);
+  @override
+  Future<void> clearCache() => native.clearMediaCache();
+  @override
+  Future<List<Json>> present(
+    List<Json> results,
+    String query,
+    String ordering,
+    List<String> providerOrder,
+  ) async => (jsonDecode(
+    await native.presentResultsJson(
+      request: jsonEncode({
+        'results': results,
+        'query': query,
+        'ordering': ordering,
+        'provider_order': providerOrder,
+      }),
+    ),
+  ) as List).cast<Json>();
+  @override
+  Future<Json> download(
+    Json media,
+    String directory,
+    String filename,
+    String jobId,
+  ) async => jsonDecode(
+    await native.downloadJson(
+      media: jsonEncode(media),
+      directory: directory,
+      filename: filename,
+      jobId: jobId,
+    ),
+  ) as Json;
+  @override
+  Future<void> cancelDownload(String jobId) async {
+    await native.cancelDownload(jobId: jobId);
+  }
+
+  @override
+  Future<Json> downloadProgress(String jobId) async =>
+      jsonDecode(await native.downloadProgress(jobId: jobId)) as Json;
+}
+
+Uri? publicHttps(String? value) {
+  final uri = Uri.tryParse(value ?? '');
+  if (uri == null ||
+      uri.scheme != 'https' ||
+      uri.host.isEmpty ||
+      uri.userInfo.isNotEmpty ||
+      (uri.hasPort && uri.port != 443)) {
+    return null;
+  }
+  final host = uri.host.toLowerCase();
+  if (!host.contains('.') ||
+      host.endsWith('.') ||
+      host == 'localhost' ||
+      host.endsWith('.localhost') ||
+      host.endsWith('.local') ||
+      host.contains(':') ||
+      RegExp(r'^\d+\.\d+\.\d+\.\d+$').hasMatch(host)) {
+    return null;
+  }
+  return uri;
+}

@@ -1,0 +1,148 @@
+import 'dart:io';
+import 'dart:convert';
+
+import 'package:material_ui/material_ui.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:yasomi_mobile/src/app.dart';
+import 'package:yasomi_mobile/src/engine.dart';
+import 'package:yasomi_mobile/src/media.dart';
+
+void main() {
+  test('a permitted source bookmark does not imply download permission', () {
+    final item = <String, dynamic>{
+      'provider': 'safebooru',
+      'id': '123',
+      'title': 'Image',
+      'source_url': 'https://safebooru.org/index.php?page=post&id=123',
+      'download_allowed': false,
+    };
+    expect(permittedLibraryMedia(item), isTrue);
+    expect(permittedLibraryMedia({...item, 'provider': 'giphy'}), isFalse);
+    expect(permittedLibraryMedia({...item, 'provider': 'pinterest'}), isFalse);
+    expect(permittedLibraryMedia({...item, 'provider': 'klipy'}), isFalse);
+    expect(permittedLibraryMedia({...item, 'provider': 'unknown'}), isFalse);
+  });
+  test(
+    'backup records omit private sources and provider-specific payloads',
+    () {
+      final public = <String, dynamic>{
+        'provider': 'artic',
+        'id': '1',
+        'title': 'Public',
+        'source_url': 'https://www.artic.edu/artworks/1',
+        'metadata': {'access_token': 'private-secret'},
+        '_sources': [
+          {
+            'provider': 'pinterest',
+            'id': 'private-pin',
+            'title': 'Private',
+            'source_url': 'https://www.pinterest.com/pin/private-pin/',
+          },
+        ],
+      };
+      final backup = jsonEncode(publicLibraryRecord(public));
+      expect(backup, isNot(contains('private-secret')));
+      expect(backup, isNot(contains('private-pin')));
+      final imported = publicLibraryRecord(jsonDecode(backup) as Json);
+      expect(imported, isNotNull);
+      expect(imported!['_sources'], isEmpty);
+      expect(publicLibraryRecord({...public, 'provider': 'pinterest'}), isNull);
+    },
+  );
+  testWidgets(
+    'viewer keyboard navigation and fullscreen keep result identity',
+    (tester) async {
+      final items = <Json>[
+        {
+          'provider': 'artic',
+          'id': '1',
+          'title': 'First',
+          'source_url': 'https://www.artic.edu/artworks/1',
+        },
+        {
+          'provider': 'artic',
+          'id': '2',
+          'title': 'Second',
+          'source_url': 'https://www.artic.edu/artworks/2',
+        },
+      ];
+      await tester.pumpWidget(
+        MaterialApp(
+          home: MediaViewer(item: items.first, gallery: items),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+      await tester.pumpAndSettle();
+      expect(find.text('Second'), findsOneWidget);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyF);
+      await tester.pumpAndSettle();
+      expect(find.byTooltip('Exit fullscreen'), findsOneWidget);
+      expect(find.text('Second'), findsNothing);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(find.text('Second'), findsOneWidget);
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
+      await tester.pumpAndSettle();
+      expect(find.text('First'), findsOneWidget);
+    },
+  );
+  testWidgets('animated GIF has explicit play pause and releases timers', (
+    tester,
+  ) async {
+    // A generated two-frame 1x1 GIF: deterministic codec fixture, not provider media.
+    final bytes = File('test/fixtures/two-frame.gif').readAsBytesSync();
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Center(
+          child: SizedBox(
+            width: 240,
+            height: 160,
+            child: BoundedMedia(
+              bytes: bytes,
+              size: 120,
+              fit: BoxFit.contain,
+              showPlaybackControls: true,
+            ),
+          ),
+        ),
+      ),
+    );
+    for (
+      var i = 0;
+      i < 20 && find.text('Play animation').evaluate().isEmpty;
+      i++
+    ) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 20)),
+      );
+      await tester.pump();
+    }
+    expect(find.text('Play animation'), findsOneWidget);
+    await tester.tap(find.text('Play animation'));
+    await tester.pump();
+    expect(find.text('Pause animation'), findsOneWidget);
+    await tester.tap(find.text('Pause animation'));
+    await tester.pump();
+    expect(find.text('Play animation'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(seconds: 1));
+    expect(tester.takeException(), isNull);
+  });
+  testWidgets('oversized encoded payload is rejected before decoding', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: BoundedMedia(
+          bytes: Uint8List(12 * 1024 * 1024 + 1),
+          size: 120,
+          fit: BoxFit.contain,
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(find.byTooltip('Media rejected by decoding limits'), findsOneWidget);
+  });
+}

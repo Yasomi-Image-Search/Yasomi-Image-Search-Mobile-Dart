@@ -1,0 +1,29 @@
+[package]
+name = "yasomi_native"
+version = "0.1.0"
+edition = "2021"
+
+[lib]
+crate-type = ["cdylib"]
+
+[profile.dev]
+debug = 0
+incremental = false
+
+[profile.release]
+debug = 0
+incremental = false
+strip = "debuginfo"
+
+[dependencies]
+flutter_rust_bridge = "=2.11.1"
+serde_json = "1"
+serde = { version = "1", features = ["derive"] }
+tokio = { version = "1", features = ["rt"] }
+
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(frb_expand)'] }
+
+[dependencies.yasomi-engine]
+git = 'https://github.com/Yasomi-Image-Search/Yasomi-Image-Search-Engine.git'
+rev = '4f19411a8ab3699342ea1dea620402a7ddb653bd'

@@ -1,0 +1,2264 @@
+import 'dart:convert';
+import 'dart:async';
+import 'dart:io';
+
+import 'package:material_ui/material_ui.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:url_launcher/url_launcher.dart';
+import 'package:path_provider/path_provider.dart';
+import 'package:flutter_staggered_grid_view/flutter_staggered_grid_view.dart';
+
+import 'engine.dart';
+import 'media.dart';
+import 'branding.dart';
+import 'accounts.dart';
+
+class YasomiApp extends StatefulWidget {
+  const YasomiApp({super.key});
+  @override
+  State<YasomiApp> createState() => _YasomiAppState();
+}
+
+class _YasomiAppState extends State<YasomiApp> {
+  bool performance = false;
+  bool safeOnly = true;
+  bool reducedMotion = false;
+  bool lightTheme = false;
+  Color accent = const Color(0xFFA78BFA);
+  int cacheMiB = 32;
+  int cacheTTL = 300;
+  final Set<String> hidden = {};
+  final Map<String, Set<String>> collections = {};
+  final List<String> providerOrder = [];
+  final List<String> blockedTags = [];
+  final List<Json> downloads = [];
+  String? downloadDirectory;
+  bool downloading = false;
+  final Map<String, Json> favorites = {};
+  final Set<String> pinned = {};
+  SharedPreferences? prefs;
+  String? storageError;
+  @override
+  void initState() {
+    super.initState();
+    load();
+  }
+
+  Future<void> load() async {
+    try {
+      final loaded = await SharedPreferences.getInstance();
+      final saved = (loaded.getStringList('favorites') ?? [])
+          .map((s) => jsonDecode(s) as Json)
+          .toList();
+      if (saved.length > 5000 || saved.any((m) => !permittedLibraryMedia(m))) {
+        throw const FormatException('Invalid saved media metadata');
+      }
+      final groups =
+          jsonDecode(loaded.getString('collections') ?? '{}') as Json;
+      if (groups.length > 500 ||
+          groups.entries.any(
+            (e) =>
+                e.key.isEmpty ||
+                e.key.length > 120 ||
+                e.value is! List ||
+                (e.value as List).any((key) => key is! String),
+          )) {
+        throw const FormatException('Invalid collections');
+      }
+      final savedJobs = (jsonDecode(
+        loaded.getString('downloads') ?? '[]',
+      ) as List).cast<Json>();
+      if (savedJobs.length > 200 ||
+          savedJobs.any(
+            (job) =>
+                job['id'] is! String ||
+                job['filename'] is! String ||
+                job['media'] is! Json ||
+                !permittedLibraryMedia(job['media'] as Json) ||
+                job['bytes'] is! num,
+          )) {
+        throw const FormatException('Invalid download history');
+      }
+      if (!mounted) return;
+      setState(() {
+        prefs = loaded;
+        performance = loaded.getBool('performance') ?? false;
+        safeOnly = loaded.getBool('safeOnly') ?? true;
+        reducedMotion = loaded.getBool('reducedMotion') ?? false;
+        lightTheme = loaded.getBool('lightTheme') ?? false;
+        accent = Color(loaded.getInt('accent') ?? 0xFFA78BFA);
+        cacheMiB = (loaded.getInt('cacheMiB') ?? 32).clamp(0, 512);
+        cacheTTL = (loaded.getInt('cacheTTL') ?? 300).clamp(0, 86400);
+        hidden.addAll(loaded.getStringList('hidden') ?? []);
+        providerOrder.addAll(loaded.getStringList('providerOrder') ?? []);
+        blockedTags.addAll(loaded.getStringList('blockedTags') ?? []);
+        downloadDirectory = loaded.getString('downloadDirectory');
+        for (final entry in groups.entries) {
+          collections[entry.key] = (entry.value as List).cast<String>().toSet();
+        }
+        downloads.addAll(savedJobs);
+        for (final job in downloads) {
+          if (job['status'] == 'Downloading' || job['status'] == 'Queued') {
+            job['status'] = 'Interrupted';
+          }
+        }
+        pinned.addAll(loaded.getStringList('pinned') ?? []);
+        for (final item in saved) {
+          favorites['${item['provider']}:${item['id']}'] = publicLibraryRecord(
+            item,
+          )!;
+        }
+      });
+    } catch (_) {
+      if (mounted) {
+        setState(
+          () => storageError = 'Local preferences could not be read. Existing data has not been overwritten.',
+        );
+      }
+    }
+  }
+
+  Future<void> save() async {
+    try {
+      await prefs?.setBool('performance', performance);
+      await prefs?.setBool('safeOnly', safeOnly);
+      await prefs?.setBool('reducedMotion', reducedMotion);
+      await prefs?.setBool('lightTheme', lightTheme);
+      await prefs?.setInt('accent', accent.toARGB32());
+      await prefs?.setInt('cacheMiB', cacheMiB);
+      await prefs?.setInt('cacheTTL', cacheTTL);
+      await prefs?.setStringList('hidden', hidden.toList());
+      await prefs?.setStringList('providerOrder', providerOrder);
+      await prefs?.setStringList('blockedTags', blockedTags);
+      await prefs?.setString(
+        'collections',
+        jsonEncode(
+          collections.map((key, value) => MapEntry(key, value.toList())),
+        ),
+      );
+      await prefs?.setString('downloads', jsonEncode(downloads));
+      if (downloadDirectory != null) {
+        await prefs?.setString('downloadDirectory', downloadDirectory!);
+      }
+      await prefs?.setStringList('pinned', pinned.toList());
+      await prefs?.setStringList(
+        'favorites',
+        favorites.values.map(jsonEncode).toList(),
+      );
+    } catch (_) {
+      if (mounted) {
+        setState(() => storageError = 'Local preferences could not be saved.');
+      }
+    }
+  }
+
+  void favorite(Json item) {
+    if (!permittedLibraryMedia(item)) return;
+    final key = '${item['provider']}:${item['id']}';
+    setState(() {
+      if (favorites.containsKey(key)) {
+        favorites.remove(key);
+      } else {
+        favorites[key] = publicLibraryRecord(item)!;
+      }
+    });
+    save();
+  }
+
+  Future<void> queueDownload(Json media, Engine engine) async {
+    if (media['download_allowed'] != true || media['provider'] == 'giphy') {
+      return;
+    }
+    if (downloads.length >= 200) {
+      final terminal = downloads.lastWhere(
+        (job) =>
+            !['Queued', 'Downloading', 'Cancelling'].contains(job['status']),
+        orElse: () => {},
+      );
+      if (terminal.isEmpty) {
+        setState(
+          () => storageError =
+              'Download queue is full. Finish or cancel pending jobs first.',
+        );
+        return;
+      }
+      downloads.remove(terminal);
+    }
+    final id = DateTime.now().microsecondsSinceEpoch.toString();
+    final rawExtension = Uri.tryParse(media['original_url'] as String? ?? '')
+        ?.path
+        .split('.')
+        .last
+        .toLowerCase();
+    final extension =
+        ['jpg', 'jpeg', 'png', 'gif', 'webp'].contains(rawExtension)
+        ? rawExtension!
+        : 'jpg';
+    final provider = (media['provider'] as String).replaceAll(
+      RegExp(r'[^a-zA-Z0-9_-]'),
+      '_',
+    );
+    final name = (media['id'] as String)
+        .replaceAll(RegExp(r'[^a-zA-Z0-9_-]'), '_')
+        .substring(0, (media['id'] as String).length.clamp(0, 60));
+    final job = <String, dynamic>{
+      'id': id,
+      'media': media,
+      'status': 'Queued',
+      'bytes': 0,
+      'filename': '$provider-$name-$id.$extension',
+    };
+    setState(() {
+      downloads.insert(0, job);
+    });
+    await save();
+    if (!downloading) unawaited(runDownloads(engine));
+  }
+
+  Future<void> runDownloads(Engine engine) async {
+    downloading = true;
+    try {
+      while (mounted) {
+        final job = downloads.where((j) => j['status'] == 'Queued').firstOrNull;
+        if (job == null) break;
+        setState(() => job['status'] = 'Downloading');
+        Timer? poll;
+        try {
+          final directory =
+              downloadDirectory ??
+              '${(await getApplicationDocumentsDirectory()).path}${Platform.pathSeparator}Yasomi';
+          if (job['status'] == 'Cancelling') {
+            throw StateError('Download cancelled');
+          }
+          poll = Timer.periodic(const Duration(milliseconds: 500), (_) async {
+            try {
+              final progress = await engine.downloadProgress(
+                job['id'] as String,
+              );
+              if (mounted && job['status'] == 'Downloading') {
+                setState(() {
+                  job['bytes'] = progress['bytes'] ?? job['bytes'];
+                  job['total'] = progress['total'];
+                });
+              }
+            } catch (_) {
+              /* A stopped native worker is handled by the download result. */
+            }
+          });
+          final receipt = await engine.download(
+            job['media'] as Json,
+            directory,
+            job['filename'] as String,
+            job['id'] as String,
+          );
+          if (mounted) {
+            setState(() {
+              job.addAll(receipt);
+              job['status'] = 'Complete';
+            });
+          }
+        } catch (e) {
+          if (mounted) {
+            setState(() {
+              job['status'] = job['status'] == 'Cancelling'
+                  ? 'Cancelled'
+                  : 'Failed';
+              job['error'] = e.toString();
+            });
+          }
+        } finally {
+          poll?.cancel();
+          await save();
+        }
+      }
+    } finally {
+      downloading = false;
+    }
+  }
+
+  Future<void> cancelJob(Json job, Engine engine) async {
+    if (job['status'] == 'Queued') {
+      setState(() => job['status'] = 'Cancelled');
+    } else {
+      setState(() => job['status'] = 'Cancelling');
+      await engine.cancelDownload(job['id'] as String);
+    }
+    await save();
+  }
+
+  Future<String?> askText(
+    BuildContext context,
+    String title, {
+    String initial = '',
+  }) async {
+    final editor = TextEditingController(text: initial);
+    final result = await showDialog<String>(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: Text(title),
+        content: TextField(controller: editor, autofocus: true, maxLength: 512),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(c),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(c, editor.text.trim()),
+            child: const Text('Save'),
+          ),
+        ],
+      ),
+    );
+    // Let the route finish its transition before releasing the text controller.
+    await Future<void>.delayed(const Duration(milliseconds: 300));
+    editor.dispose();
+    return result;
+  }
+
+  Future<void> addToCollection(BuildContext context, Json item) async {
+    final name = await showDialog<String>(
+      context: context,
+      builder: (c) => SimpleDialog(
+        title: const Text('Add to collection'),
+        children: [
+          ...collections.keys.map(
+            (name) => SimpleDialogOption(
+              onPressed: () => Navigator.pop(c, name),
+              child: Text(name),
+            ),
+          ),
+          SimpleDialogOption(
+            onPressed: () => Navigator.pop(c, ''),
+            child: const Text('Create collection…'),
+          ),
+        ],
+      ),
+    );
+    if (name == null || !context.mounted) return;
+    final chosen = name.isEmpty
+        ? await askText(context, 'New collection')
+        : name;
+    if (chosen == null || chosen.isEmpty || chosen.length > 120 || !mounted) {
+      return;
+    }
+    if (!permittedLibraryMedia(item)) return;
+    final key = '${item['provider']}:${item['id']}';
+    setState(() {
+      favorites[key] = publicLibraryRecord(item)!;
+      collections.putIfAbsent(chosen, () => {}).add(key);
+    });
+    await save();
+  }
+
+  Future<void> exportLibrary() async {
+    final root = await getApplicationDocumentsDirectory();
+    final file = File(
+      '${root.path}${Platform.pathSeparator}yasomi-backup-${DateTime.now().millisecondsSinceEpoch}.json',
+    );
+    final backup = {
+      'version': 1,
+      'favorites': favorites.values
+          .map(publicLibraryRecord)
+          .whereType<Json>()
+          .toList(),
+      'collections': collections.map((k, v) => MapEntry(k, v.toList())),
+      'preferences': {
+        'performance': performance,
+        'safeOnly': safeOnly,
+        'reducedMotion': reducedMotion,
+        'lightTheme': lightTheme,
+        'accent': accent.toARGB32(),
+        'hidden': hidden.toList(),
+        'pinned': pinned.toList(),
+        'providerOrder': providerOrder,
+        'blockedTags': blockedTags,
+      },
+    };
+    await file.writeAsString(jsonEncode(backup), flush: true);
+    if (mounted) setState(() => storageError = 'Backup saved: ${file.path}');
+  }
+
+  Future<void> importLibrary(String path) async {
+    final file = File(path);
+    if (await file.length() > 8 * 1024 * 1024) {
+      throw const FormatException('Backup exceeds 8 MiB');
+    }
+    final backup = jsonDecode(await file.readAsString()) as Json;
+    if (backup['version'] != 1) {
+      throw const FormatException('Unsupported backup version');
+    }
+    final rows = (backup['favorites'] as List).cast<Json>();
+    if (rows.length > 5000) throw const FormatException('Too many saved items');
+    final additions = <String, Json>{};
+    for (final m in rows) {
+      if (permittedLibraryMedia(m)) {
+        additions['${m['provider']}:${m['id']}'] = publicLibraryRecord(m)!;
+      }
+    }
+    final groups = (backup['collections'] as Json).map(
+      (k, v) => MapEntry(
+        k,
+        (v as List)
+            .cast<String>()
+            .where(
+              (key) => additions.containsKey(key) || favorites.containsKey(key),
+            )
+            .toSet(),
+      ),
+    );
+    if (!mounted) return;
+    setState(() {
+      favorites.addAll(additions);
+      for (final group in groups.entries) {
+        if (group.key.length <= 120) {
+          collections.putIfAbsent(group.key, () => {}).addAll(group.value);
+        }
+      }
+    });
+    await save();
+  }
+
+  @override
+  Widget build(BuildContext context) => MaterialApp(
+    title: 'Yasomi Image Search',
+    debugShowCheckedModeBanner: false,
+    theme: ThemeData(
+      brightness: lightTheme ? Brightness.light : Brightness.dark,
+      scaffoldBackgroundColor: lightTheme
+          ? const Color(0xFFF5F2FA)
+          : Colors.black,
+      colorScheme: ColorScheme.fromSeed(
+        seedColor: accent,
+        brightness: lightTheme ? Brightness.light : Brightness.dark,
+      ),
+      appBarTheme: AppBarTheme(
+        backgroundColor: lightTheme ? const Color(0xFFF5F2FA) : Colors.black,
+      ),
+      cardTheme: CardThemeData(
+        color: lightTheme ? Colors.white : const Color(0xFF101014),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(20),
+          side: const BorderSide(color: Color(0xFF27232E)),
+        ),
+      ),
+      inputDecorationTheme: InputDecorationTheme(
+        filled: true,
+        fillColor: lightTheme
+            ? const Color(0xFFEDE7F5)
+            : const Color(0xFF18141F),
+        border: OutlineInputBorder(borderRadius: BorderRadius.circular(18)),
+      ),
+    ),
+    builder: (context, child) => MediaQuery(
+      data: MediaQuery.of(context).copyWith(
+        disableAnimations:
+            performance ||
+            reducedMotion ||
+            MediaQuery.of(context).disableAnimations,
+      ),
+      child: child!,
+    ),
+    home: _Home(state: this),
+  );
+}
+
+class _Home extends ConsumerStatefulWidget {
+  const _Home({required this.state});
+  final _YasomiAppState state;
+  @override
+  ConsumerState<_Home> createState() => _HomeState();
+}
+
+class _HomeState extends ConsumerState<_Home> {
+  int destination = 0;
+  void open(List<Json> providers, String title) => Navigator.push(
+    context,
+    MaterialPageRoute<void>(
+      builder: (_) =>
+          _SearchPage(providers: providers, title: title, state: widget.state),
+    ),
+  );
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(
+      title: const Row(
+        children: [
+          YasomiMark(size: 32),
+          SizedBox(width: 10),
+          Text(
+            'YASOMI',
+            style: TextStyle(letterSpacing: 4, fontWeight: FontWeight.w700),
+          ),
+        ],
+      ),
+      actions: [
+        IconButton(
+          tooltip: 'Account manager',
+          icon: const Icon(Icons.account_circle_outlined),
+          onPressed: () => Navigator.push(
+            context,
+            MaterialPageRoute<void>(builder: (_) => const AccountManager()),
+          ),
+        ),
+      ],
+    ),
+    bottomNavigationBar: NavigationBar(
+      selectedIndex: destination,
+      onDestinationSelected: (v) => setState(() => destination = v),
+      destinations: const [
+        NavigationDestination(
+          icon: Icon(Icons.explore_outlined),
+          label: 'Discover',
+        ),
+        NavigationDestination(
+          icon: Icon(Icons.favorite_border),
+          label: 'Favorites',
+        ),
+        NavigationDestination(icon: Icon(Icons.tune), label: 'Settings'),
+        NavigationDestination(
+          icon: Icon(Icons.collections_bookmark_outlined),
+          label: 'Collections',
+        ),
+        NavigationDestination(
+          icon: Icon(Icons.download_outlined),
+          label: 'Downloads',
+        ),
+      ],
+    ),
+    body: switch (destination) {
+      1 => _LibraryItemsPage(
+        state: widget.state,
+        engine: ref.read(engineProvider),
+      ),
+      3 => _CollectionsPage(
+        state: widget.state,
+        engine: ref.read(engineProvider),
+      ),
+      4 => _DownloadsPage(
+        state: widget.state,
+        engine: ref.read(engineProvider),
+      ),
+      2 => ListView(
+        padding: const EdgeInsets.all(24),
+        children: [
+          Text(
+            'Make space for discovery.',
+            style: Theme.of(context).textTheme.headlineMedium,
+          ),
+          const SizedBox(height: 24),
+          if (widget.state.storageError != null)
+            Text(widget.state.storageError!),
+          SwitchListTile(
+            title: const Text('Performance mode'),
+            subtitle: const Text('Reduce decorative animation and transitions'),
+            value: widget.state.performance,
+            onChanged: (v) {
+              widget.state.setState(() => widget.state.performance = v);
+              widget.state.save();
+            },
+          ),
+          SwitchListTile(
+            title: const Text('Reduced motion'),
+            value: widget.state.reducedMotion,
+            onChanged: (v) {
+              widget.state.setState(() => widget.state.reducedMotion = v);
+              widget.state.save();
+            },
+          ),
+          SwitchListTile(
+            title: const Text('Light theme'),
+            subtitle: const Text('AMOLED black is the default'),
+            value: widget.state.lightTheme,
+            onChanged: (v) {
+              widget.state.setState(() => widget.state.lightTheme = v);
+              widget.state.save();
+            },
+          ),
+          SwitchListTile(
+            title: const Text('Safe-only search'),
+            subtitle: const Text(
+              'Unknown and sensitive ratings are hidden when enabled',
+            ),
+            value: widget.state.safeOnly,
+            onChanged: (v) {
+              widget.state.setState(() => widget.state.safeOnly = v);
+              widget.state.save();
+            },
+          ),
+          ListTile(
+            title: const Text('Accent color'),
+            subtitle: Text(
+              '#${widget.state.accent.toARGB32().toRadixString(16).substring(2).toUpperCase()}',
+            ),
+            onTap: () async {
+              final color = await widget.state.askText(
+                context,
+                'Accent color (#RRGGBB)',
+                initial:
+                    '#${widget.state.accent.toARGB32().toRadixString(16).substring(2)}',
+              );
+              if (color != null &&
+                  RegExp(r'^#[a-fA-F0-9]{6}$').hasMatch(color)) {
+                widget.state.setState(
+                  () => widget.state.accent = Color(
+                    int.parse('ff${color.substring(1)}', radix: 16),
+                  ),
+                );
+                widget.state.save();
+              }
+            },
+          ),
+          ListTile(
+            title: const Text('Blocked tags'),
+            subtitle: Text(
+              widget.state.blockedTags.isEmpty
+                  ? 'No blocked tags'
+                  : widget.state.blockedTags.join(', '),
+            ),
+            onTap: () async {
+              final tags = await widget.state.askText(
+                context,
+                'Blocked tags (comma separated)',
+                initial: widget.state.blockedTags.join(', '),
+              );
+              if (tags != null) {
+                widget.state.setState(
+                  () => widget.state.blockedTags
+                    ..clear()
+                    ..addAll(
+                      tags
+                          .split(',')
+                          .map((s) => s.trim())
+                          .where((s) => s.isNotEmpty)
+                          .take(100),
+                    ),
+                );
+                widget.state.save();
+              }
+            },
+          ),
+          ListTile(
+            title: const Text('Provider management'),
+            subtitle: const Text(
+              'Reorder or hide providers on your home screen',
+            ),
+            onTap: () => Navigator.push(
+              context,
+              MaterialPageRoute<void>(
+                builder: (_) => _ProviderManagement(state: widget.state),
+              ),
+            ),
+          ),
+          ListTile(
+            title: const Text('Account manager'),
+            subtitle: const Text('Pinterest accounts and secure authorization'),
+            leading: const Icon(Icons.account_circle_outlined),
+            onTap: () => Navigator.push(
+              context,
+              MaterialPageRoute<void>(builder: (_) => const AccountManager()),
+            ),
+          ),
+          ListTile(
+            title: const Text('Download directory'),
+            subtitle: Text(
+              widget.state.downloadDirectory ??
+                  'Application documents / Yasomi',
+            ),
+            onTap: () async {
+              final path = await widget.state.askText(
+                context,
+                'Download directory',
+                initial: widget.state.downloadDirectory ?? '',
+              );
+              if (path != null && path.isNotEmpty) {
+                widget.state.setState(
+                  () => widget.state.downloadDirectory = path,
+                );
+                widget.state.save();
+              }
+            },
+          ),
+          ListTile(
+            title: const Text('Thumbnail cache'),
+            subtitle: Text(
+              '${widget.state.cacheMiB} MiB in memory · ${widget.state.cacheTTL}s expiry',
+            ),
+            onTap: () async {
+              final entered = await widget.state.askText(
+                context,
+                'Cache budget in MiB (0–512)',
+                initial: '${widget.state.cacheMiB}',
+              );
+              final budget = int.tryParse(entered ?? '');
+              if (budget == null || budget < 0 || budget > 512) return;
+              try {
+                await ref
+                    .read(engineProvider)
+                    .configureCache(
+                      budget * 1024 * 1024,
+                      widget.state.cacheTTL,
+                    );
+                widget.state.setState(() => widget.state.cacheMiB = budget);
+                await widget.state.save();
+              } catch (_) {
+                widget.state.setState(
+                  () => widget.state.storageError =
+                      'Could not change thumbnail cache settings.',
+                );
+              }
+            },
+          ),
+          ListTile(
+            title: const Text('Thumbnail expiry'),
+            subtitle: Text('${widget.state.cacheTTL} seconds'),
+            onTap: () async {
+              final entered = await widget.state.askText(
+                context,
+                'Cache lifetime in seconds (0–86400)',
+                initial: '${widget.state.cacheTTL}',
+              );
+              final ttl = int.tryParse(entered ?? '');
+              if (ttl == null || ttl < 0 || ttl > 86400) return;
+              try {
+                await ref
+                    .read(engineProvider)
+                    .configureCache(widget.state.cacheMiB * 1024 * 1024, ttl);
+                widget.state.setState(() => widget.state.cacheTTL = ttl);
+                await widget.state.save();
+              } catch (_) {
+                widget.state.setState(
+                  () => widget.state.storageError =
+                      'Could not change thumbnail cache settings.',
+                );
+              }
+            },
+          ),
+          ListTile(
+            title: const Text('Clear thumbnail cache'),
+            subtitle: const Text(
+              'Release retained public thumbnails; currently displayed images remain',
+            ),
+            onTap: () async {
+              try {
+                await ref.read(engineProvider).clearCache();
+                if (mounted) {
+                  widget.state.setState(
+                    () =>
+                        widget.state.storageError = 'Thumbnail cache cleared.',
+                  );
+                }
+              } catch (_) {
+                if (mounted) {
+                  widget.state.setState(
+                    () => widget.state.storageError =
+                        'Could not clear thumbnail cache.',
+                  );
+                }
+              }
+            },
+          ),
+          ListTile(
+            title: const Text('Export library and preferences'),
+            subtitle: const Text(
+              'Writes a local metadata backup without credentials',
+            ),
+            onTap: () async {
+              try {
+                await widget.state.exportLibrary();
+              } catch (e) {
+                if (mounted) {
+                  widget.state.setState(
+                    () => widget.state.storageError = 'Export failed: $e',
+                  );
+                }
+              }
+            },
+          ),
+          ListTile(
+            title: const Text('Restore library backup'),
+            subtitle: const Text(
+              'Merge permitted favorites and collections from a JSON file',
+            ),
+            onTap: () async {
+              final path = await widget.state.askText(
+                context,
+                'Backup JSON file path',
+              );
+              if (path != null && path.isNotEmpty) {
+                try {
+                  await widget.state.importLibrary(path);
+                } catch (e) {
+                  if (mounted) {
+                    widget.state.setState(
+                      () => widget.state.storageError = 'Restore failed: $e',
+                    );
+                  }
+                }
+              }
+            },
+          ),
+          const ListTile(
+            title: Text('Private search'),
+            subtitle: Text('Search history is never saved by this client.'),
+            leading: Icon(Icons.shield_outlined),
+          ),
+          ListTile(
+            title: const Text('Clear local favorites'),
+            trailing: const Icon(Icons.delete_outline),
+            onTap: () async {
+              final yes = await showDialog<bool>(
+                context: context,
+                builder: (c) => AlertDialog(
+                  title: const Text('Clear all favorites?'),
+                  content: const Text(
+                    'This removes saved metadata from this device.',
+                  ),
+                  actions: [
+                    TextButton(
+                      onPressed: () => Navigator.pop(c, false),
+                      child: const Text('Cancel'),
+                    ),
+                    TextButton(
+                      onPressed: () => Navigator.pop(c, true),
+                      child: const Text('Clear'),
+                    ),
+                  ],
+                ),
+              );
+              if (yes == true) {
+                widget.state.setState(() => widget.state.favorites.clear());
+                widget.state.save();
+              }
+            },
+          ),
+          const AboutListTile(
+            applicationName: 'Yasomi Image Search',
+            applicationVersion: '0.1.0 development',
+            applicationLegalese:
+                'GPL-3.0-or-later. Artwork belongs to its creators.',
+          ),
+          const Padding(
+            padding: EdgeInsets.all(16),
+            child: Text(
+              'Safe-for-work filtering is enforced by the shared engine. Unknown ratings are not treated as safe. No Yasomi account or telemetry.',
+            ),
+          ),
+        ],
+      ),
+      _ =>
+        ref
+            .watch(providersProvider)
+            .when(
+              loading: () => const Center(child: CircularProgressIndicator()),
+              error: (e, st) =>
+                  Center(child: Text('Could not load native engine: $e')),
+              data: (providers) {
+                final sorted =
+                    [
+                      ...providers.where(
+                        (p) => !widget.state.hidden.contains(p['id']),
+                      ),
+                    ]..sort((a, b) {
+                      final pinned =
+                          (widget.state.pinned.contains(b['id']) ? 1 : 0)
+                              .compareTo(
+                                widget.state.pinned.contains(a['id']) ? 1 : 0,
+                              );
+                      if (pinned != 0) return pinned;
+                      final ai = widget.state.providerOrder.indexOf(
+                        a['id'] as String,
+                      );
+                      final bi = widget.state.providerOrder.indexOf(
+                        b['id'] as String,
+                      );
+                      return (ai < 0 ? 999 : ai).compareTo(bi < 0 ? 999 : bi);
+                    });
+                return CustomScrollView(
+                  slivers: [
+                    SliverPadding(
+                      padding: const EdgeInsets.all(24),
+                      sliver: SliverList.list(
+                        children: [
+                          Text(
+                            'Find your next inspiration.',
+                            style: Theme.of(context).textTheme.headlineLarge
+                                ?.copyWith(fontWeight: FontWeight.w600),
+                          ),
+                          const SizedBox(height: 12),
+                          const Text(
+                            'Your favorite image worlds. One quiet space.',
+                            style: TextStyle(
+                              color: Color(0xFFA1A1AA),
+                              fontSize: 17,
+                            ),
+                          ),
+                          const SizedBox(height: 24),
+                          Card(
+                            child: ListTile(
+                              contentPadding: const EdgeInsets.all(20),
+                              leading: const Icon(
+                                Icons.auto_awesome,
+                                color: Color(0xFFC084FC),
+                              ),
+                              title: const Text('Hybrid Search'),
+                              subtitle: const Text(
+                                'Search available providers together',
+                              ),
+                              trailing: const Icon(Icons.arrow_forward),
+                              onTap: () => open(
+                                providers
+                                    .where((p) => p['search'] == true)
+                                    .toList(),
+                                'Hybrid Search',
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    SliverPadding(
+                      padding: const EdgeInsets.symmetric(horizontal: 20),
+                      sliver: SliverLayoutBuilder(
+                        builder: (context, constraints) => SliverGrid.builder(
+                          gridDelegate:
+                              SliverGridDelegateWithFixedCrossAxisCount(
+                                crossAxisCount:
+                                    (constraints.crossAxisExtent / 280)
+                                        .floor()
+                                        .clamp(1, 5),
+                                mainAxisExtent: 158,
+                                crossAxisSpacing: 8,
+                                mainAxisSpacing: 8,
+                              ),
+                          itemCount: sorted.length,
+                          itemBuilder: (context, index) {
+                            final p = sorted[index];
+                            return Card(
+                              child: InkWell(
+                                borderRadius: BorderRadius.circular(20),
+                                onTap: () => open([p], p['name'] as String),
+                                child: Padding(
+                                  padding: const EdgeInsets.all(16),
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Row(
+                                        children: [
+                                          CircleAvatar(
+                                            backgroundColor: const Color(
+                                              0xFF29203D,
+                                            ),
+                                            child: Text(
+                                              (p['name'] as String).substring(
+                                                0,
+                                                1,
+                                              ),
+                                            ),
+                                          ),
+                                          const Spacer(),
+                                          IconButton(
+                                            tooltip: 'Pin provider',
+                                            onPressed: () {
+                                              widget.state.setState(() {
+                                                if (!widget.state.pinned.add(
+                                                  p['id'] as String,
+                                                )) {
+                                                  widget.state.pinned.remove(
+                                                    p['id'],
+                                                  );
+                                                }
+                                              });
+                                              widget.state.save();
+                                            },
+                                            icon: Icon(
+                                              widget.state.pinned.contains(
+                                                    p['id'],
+                                                  )
+                                                  ? Icons.push_pin
+                                                  : Icons.push_pin_outlined,
+                                              size: 19,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                      const Spacer(),
+                                      Text(
+                                        p['name'] as String,
+                                        style: const TextStyle(
+                                          fontWeight: FontWeight.w600,
+                                          fontSize: 17,
+                                        ),
+                                      ),
+                                      Text(
+                                        '${p['category']} · ${p['status']}',
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: const TextStyle(
+                                          color: Color(0xFFA1A1AA),
+                                          fontSize: 12,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            );
+                          },
+                        ),
+                      ),
+                    ),
+                    const SliverToBoxAdapter(child: SizedBox(height: 24)),
+                  ],
+                );
+              },
+            ),
+    },
+  );
+}
+
+class _SearchPage extends ConsumerStatefulWidget {
+  const _SearchPage({
+    required this.providers,
+    required this.title,
+    required this.state,
+  });
+  final List<Json> providers;
+  final String title;
+  final _YasomiAppState state;
+  @override
+  ConsumerState<_SearchPage> createState() => _SearchPageState();
+}
+
+class _SearchPageState extends ConsumerState<_SearchPage> {
+  final query = TextEditingController();
+  final List<Json> items = [];
+  final List<Json> rendered = [];
+  String ordering = 'balanced';
+  String presentation = 'masonry';
+  int presentationGeneration = 0;
+  final Map<String, String> errors = {};
+  final Map<String, int> next = {};
+  late Set<String> selected;
+  late Engine engine;
+  final Set<String> activeRequests = {};
+  bool loading = false;
+  int generation = 0;
+  Future<void> refreshPresentation(int searchGeneration) async {
+    final update = ++presentationGeneration;
+    try {
+      final groups = await engine.present(
+        List<Json>.of(items),
+        query.text.trim(),
+        ordering,
+        widget.state.providerOrder,
+      );
+      if (!mounted ||
+          generation != searchGeneration ||
+          update != presentationGeneration) {
+        return;
+      }
+      setState(() {
+        rendered.clear();
+        rendered.addAll(
+          groups.map(
+            (group) => {
+              ...(group['representative'] as Json),
+              '_sources': group['sources'],
+              '_visually_similar': group['visually_similar'],
+            },
+          ),
+        );
+      });
+    } catch (_) {
+      if (mounted && generation == searchGeneration) {
+        setState(
+          () => errors['presentation'] =
+              'Could not organize results. Retry the search.',
+        );
+      }
+    }
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    engine = ref.read(engineProvider);
+    selected = widget.providers
+        .where((p) => p['search'] == true)
+        .map((p) => p['id'] as String)
+        .toSet();
+  }
+
+  @override
+  void dispose() {
+    generation++;
+    cancelRequests();
+    query.dispose();
+    super.dispose();
+  }
+
+  Future<void> search({bool more = false, String? retry}) async {
+    if (query.text.trim().isEmpty || selected.isEmpty) return;
+    cancelRequests();
+    final id = ++generation;
+    final text = query.text.trim();
+    setState(() {
+      loading = true;
+      if (!more && retry == null) {
+        items.clear();
+        rendered.clear();
+        errors.clear();
+        next.clear();
+      }
+    });
+    final queue = (retry == null ? selected.toList() : [retry])
+        .where((p) => !more || next.containsKey(p))
+        .toList();
+    Future<void> worker() async {
+      while (queue.isNotEmpty && mounted && generation == id) {
+        final provider = queue.removeAt(0);
+        final requestId = '${identityHashCode(this)}-$id-$provider';
+        activeRequests.add(requestId);
+        try {
+          final response = await engine.search(
+            text,
+            provider,
+            more ? next[provider]! : 1,
+            safeOnly: widget.state.safeOnly,
+            excludedTags: widget.state.blockedTags,
+            requestId: requestId,
+          );
+          if (!mounted || id != generation) return;
+          setState(() {
+            errors.remove(provider);
+            final seen = items
+                .map((i) => '${i['provider']}:${i['id']}')
+                .toSet();
+            for (final item in (response['results'] as List).cast<Json>()) {
+              if (items.length >= 600) break;
+              if (seen.add('${item['provider']}:${item['id']}')) {
+                items.add(item);
+              }
+            }
+            for (final error in (response['errors'] as List).cast<Json>()) {
+              errors[error['provider'] as String] = error['message'] as String;
+            }
+            next.remove(provider);
+            final page = (response['next_pages'] as Json)[provider];
+            if (page is int && items.length < 600) next[provider] = page;
+            if (items.length >= 600) next.clear();
+          });
+          await refreshPresentation(id);
+        } catch (e) {
+          if (mounted && id == generation) {
+            setState(() => errors[provider] = e.toString());
+          }
+        } finally {
+          activeRequests.remove(requestId);
+        }
+      }
+    }
+
+    await Future.wait(List.generate(3, (_) => worker()));
+    if (mounted && id == generation) setState(() => loading = false);
+  }
+
+  void cancelRequests() {
+    for (final request in activeRequests) {
+      unawaited(engine.cancelSearch(request));
+    }
+    activeRequests.clear();
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: Text(widget.title)),
+    body: Column(
+      children: [
+        Padding(
+          padding: const EdgeInsets.all(16),
+          child: TextField(
+            controller: query,
+            onChanged: (_) {
+              generation++;
+              cancelRequests();
+              setState(() {
+                loading = false;
+                items.clear();
+                rendered.clear();
+                errors.clear();
+                next.clear();
+              });
+            },
+            textInputAction: TextInputAction.search,
+            onSubmitted: (_) => search(),
+            decoration: InputDecoration(
+              hintText: 'Search images…',
+              prefixIcon: const Icon(Icons.search),
+              suffixIcon: IconButton(
+                tooltip: 'Search',
+                onPressed: () => search(),
+                icon: const Icon(Icons.arrow_forward),
+              ),
+            ),
+          ),
+        ),
+        if (widget.providers.length > 1)
+          SizedBox(
+            height: 52,
+            child: ListView(
+              scrollDirection: Axis.horizontal,
+              children: widget.providers
+                  .map(
+                    (p) => Padding(
+                      padding: const EdgeInsets.only(left: 8),
+                      child: FilterChip(
+                        label: Text(p['name'] as String),
+                        selected: selected.contains(p['id']),
+                        onSelected: (on) => setState(() {
+                          generation++;
+                          cancelRequests();
+                          items.clear();
+                          rendered.clear();
+                          errors.clear();
+                          next.clear();
+                          loading = false;
+                          if (on) {
+                            selected.add(p['id'] as String);
+                          } else {
+                            selected.remove(p['id']);
+                          }
+                        }),
+                      ),
+                    ),
+                  )
+                  .toList(),
+            ),
+          ),
+        if (selected.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: Wrap(
+              spacing: 16,
+              children: [
+                DropdownButton<String>(
+                  value: ordering,
+                  items: const [
+                    DropdownMenuItem(
+                      value: 'balanced',
+                      child: Text('Balanced sources'),
+                    ),
+                    DropdownMenuItem(
+                      value: 'local_relevance',
+                      child: Text('Local relevance'),
+                    ),
+                    DropdownMenuItem(
+                      value: 'provider_order',
+                      child: Text('Provider order'),
+                    ),
+                  ],
+                  onChanged: (v) {
+                    if (v != null) {
+                      setState(() => ordering = v);
+                      refreshPresentation(generation);
+                    }
+                  },
+                ),
+                DropdownButton<String>(
+                  value: presentation,
+                  items: const [
+                    DropdownMenuItem(value: 'masonry', child: Text('Masonry')),
+                    DropdownMenuItem(
+                      value: 'grouped',
+                      child: Text('Grouped by source'),
+                    ),
+                    DropdownMenuItem(value: 'tabs', child: Text('Source tabs')),
+                    DropdownMenuItem(
+                      value: 'side_by_side',
+                      child: Text('Side by side'),
+                    ),
+                  ],
+                  onChanged: (v) {
+                    if (v != null) setState(() => presentation = v);
+                  },
+                ),
+              ],
+            ),
+          ),
+        if (selected.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: Row(
+              children: [
+                Icon(
+                  widget.state.safeOnly
+                      ? Icons.shield_outlined
+                      : Icons.visibility_outlined,
+                  size: 16,
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    widget.state.safeOnly
+                        ? 'Safe-only · unrated content hidden'
+                        : 'Unrated content enabled',
+                    style: Theme.of(context).textTheme.bodySmall,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        if (selected.isEmpty)
+          Expanded(
+            child: Center(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Text(
+                    'This provider is available in your system browser.',
+                  ),
+                  const SizedBox(height: 12),
+                  FilledButton.icon(
+                    onPressed: () {
+                      final uri = publicHttps(
+                        widget.providers.firstOrNull?['homepage'] as String?,
+                      );
+                      if (uri != null) {
+                        launchUrl(uri, mode: LaunchMode.externalApplication);
+                      }
+                    },
+                    icon: const Icon(Icons.open_in_new),
+                    label: const Text('Open provider'),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        if (loading) const LinearProgressIndicator(),
+        ...errors.entries.map(
+          (e) => ListTile(
+            dense: true,
+            leading: const Icon(Icons.error_outline),
+            title: Text('${e.key}: ${e.value}', maxLines: 2),
+            trailing: TextButton(
+              onPressed: loading ? null : () => search(retry: e.key),
+              child: const Text('Retry'),
+            ),
+          ),
+        ),
+        if (selected.isNotEmpty)
+          Expanded(
+            child: items.isEmpty
+                ? Center(
+                    child: Text(
+                      loading
+                          ? 'Searching your selected providers…'
+                          : 'A new perspective starts with a search.',
+                    ),
+                  )
+                : NotificationListener<ScrollNotification>(
+                    onNotification: (event) {
+                      if (event.metrics.extentAfter < 600 &&
+                          !loading &&
+                          next.isNotEmpty) {
+                        search(more: true);
+                      }
+                      return false;
+                    },
+                    child: MediaGrid(
+                      items: rendered,
+                      presentation: presentation,
+                      favorite: (item) {
+                        widget.state.favorite(item);
+                        setState(() {});
+                      },
+                      saved: widget.state.favorites.keys.toSet(),
+                      collection: (item) =>
+                          widget.state.addToCollection(context, item),
+                      download: (item) => widget.state.queueDownload(
+                        item,
+                        ref.read(engineProvider),
+                      ),
+                    ),
+                  ),
+          ),
+        if (next.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.all(12),
+            child: FilledButton(
+              onPressed: loading ? null : () => search(more: true),
+              child: const Text('Load more'),
+            ),
+          ),
+        if (items.length >= 600)
+          const Padding(
+            padding: EdgeInsets.all(8),
+            child: Text(
+              'Showing 600 results. Refine your search to explore more.',
+            ),
+          ),
+      ],
+    ),
+  );
+}
+
+class MediaGrid extends StatelessWidget {
+  const MediaGrid({
+    super.key,
+    required this.items,
+    required this.favorite,
+    required this.saved,
+    this.collection,
+    this.download,
+    this.presentation = 'masonry',
+  });
+  final List<Json> items;
+  final void Function(Json) favorite;
+  final Set<String> saved;
+  final void Function(Json)? collection;
+  final void Function(Json)? download;
+  final String presentation;
+  @override
+  Widget build(BuildContext context) {
+    if (items.isNotEmpty && presentation != 'masonry') {
+      final groups = <String, List<Json>>{};
+      for (final item in items) {
+        final sources = (item['_sources'] as List?)?.cast<Json>() ?? [item];
+        final seen = <String>{};
+        for (final source in sources) {
+          final id = source['provider'] as String;
+          if (seen.add(id)) {
+            groups.putIfAbsent(id, () => []).add({
+              ...source,
+              '_sources': sources,
+            });
+          }
+        }
+      }
+      Widget grid(List<Json> rows) => MediaGrid(
+        items: rows,
+        favorite: favorite,
+        saved: saved,
+        collection: collection,
+        download: download,
+      );
+      if (presentation == 'tabs') {
+        return DefaultTabController(
+          length: groups.length,
+          child: Column(
+            children: [
+              TabBar(
+                isScrollable: true,
+                tabs: groups.keys.map((id) => Tab(text: id)).toList(),
+              ),
+              Expanded(
+                child: TabBarView(children: groups.values.map(grid).toList()),
+              ),
+            ],
+          ),
+        );
+      }
+      if (presentation == 'side_by_side') {
+        return LayoutBuilder(
+          builder: (context, c) => ListView(
+            scrollDirection: Axis.horizontal,
+            children: groups.entries
+                .map(
+                  (g) => SizedBox(
+                    width: c.maxWidth < 600 ? c.maxWidth : c.maxWidth / 2,
+                    child: Column(
+                      children: [
+                        Padding(
+                          padding: const EdgeInsets.all(12),
+                          child: Text(
+                            g.key,
+                            style: Theme.of(context).textTheme.titleLarge,
+                          ),
+                        ),
+                        Expanded(child: grid(g.value)),
+                      ],
+                    ),
+                  ),
+                )
+                .toList(),
+          ),
+        );
+      }
+      return ListView(
+        children: groups.entries
+            .map(
+              (g) => Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.all(16),
+                    child: Text(
+                      g.key,
+                      style: Theme.of(context).textTheme.titleLarge,
+                    ),
+                  ),
+                  SizedBox(height: 420, child: grid(g.value)),
+                ],
+              ),
+            )
+            .toList(),
+      );
+    }
+    return items.isEmpty
+        ? const Center(child: Text('Your saved inspirations will appear here.'))
+        : LayoutBuilder(
+            builder: (context, constraints) => MasonryGridView.builder(
+              padding: const EdgeInsets.all(16),
+              gridDelegate: SliverSimpleGridDelegateWithFixedCrossAxisCount(
+                crossAxisCount: (constraints.maxWidth / 260).floor().clamp(
+                  2,
+                  6,
+                ),
+              ),
+              crossAxisSpacing: 12,
+              mainAxisSpacing: 12,
+              cacheExtent: 600,
+              itemCount: items.length,
+              itemBuilder: (context, index) {
+                final item = items[index];
+                final preview = publicHttps(item['preview_url'] as String?);
+                return Card(
+                  clipBehavior: Clip.antiAlias,
+                  child: InkWell(
+                    onTap: () => Navigator.push(
+                      context,
+                      MaterialPageRoute<void>(
+                        builder: (_) => MediaViewer(
+                          item: item,
+                          gallery: items,
+                          collection: collection,
+                          download: download,
+                        ),
+                      ),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        AspectRatio(
+                          aspectRatio:
+                              (item['width'] is num &&
+                                  item['height'] is num &&
+                                  (item['height'] as num) > 0)
+                              ? ((item['width'] as num) /
+                                        (item['height'] as num))
+                                    .clamp(0.35, 3.0)
+                              : 1,
+                          child: SizedBox(
+                            width: double.infinity,
+                            child: preview == null
+                                ? const Icon(Icons.image_not_supported_outlined)
+                                : NativeMediaImage(
+                                    provider: item['provider'] as String,
+                                    url: preview.toString(),
+                                    size: 520,
+                                    fit: BoxFit.cover,
+                                  ),
+                          ),
+                        ),
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(12, 8, 4, 0),
+                          child: Row(
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  item['title'] as String? ?? 'Untitled',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                              IconButton(
+                                tooltip: permittedLibraryMedia(item)
+                                    ? 'Save local favorite'
+                                    : 'Saving unavailable for this source',
+                                onPressed: permittedLibraryMedia(item)
+                                    ? () => favorite(item)
+                                    : null,
+                                icon: Icon(
+                                  saved.contains(
+                                        '${item['provider']}:${item['id']}',
+                                      )
+                                      ? Icons.favorite
+                                      : Icons.favorite_border,
+                                  size: 19,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(12, 0, 12, 10),
+                          child: Text(
+                            '${item['author'] ?? 'Unknown creator'} · ${item['provider']}${(item['_sources'] as List?) != null && (item['_sources'] as List).length > 1 ? ' · ${(item['_sources'] as List).length} sources' : ''}',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 11,
+                              color: Color(0xFFA1A1AA),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                );
+              },
+            ),
+          );
+  }
+}
+
+class MediaViewer extends StatefulWidget {
+  const MediaViewer({
+    super.key,
+    required this.item,
+    this.collection,
+    this.download,
+    this.gallery = const [],
+  });
+  final Json item;
+  final List<Json> gallery;
+  final void Function(Json)? collection;
+  final void Function(Json)? download;
+  @override
+  State<MediaViewer> createState() => _MediaViewerState();
+}
+
+class _MediaViewerState extends State<MediaViewer> {
+  late int index;
+  bool fullscreen = false;
+  final focus = FocusNode();
+  @override
+  void initState() {
+    super.initState();
+    index = widget.gallery.indexWhere(
+      (m) =>
+          m['provider'] == widget.item['provider'] &&
+          m['id'] == widget.item['id'],
+    );
+    if (index < 0) index = 0;
+  }
+
+  @override
+  void dispose() {
+    focus.dispose();
+    if (Platform.isAndroid) {
+      SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
+    }
+    super.dispose();
+  }
+
+  void toggleFullscreen() {
+    setState(() => fullscreen = !fullscreen);
+    if (Platform.isAndroid) {
+      SystemChrome.setEnabledSystemUIMode(
+        fullscreen ? SystemUiMode.immersiveSticky : SystemUiMode.edgeToEdge,
+      );
+    }
+  }
+
+  void move(int delta) {
+    if (widget.gallery.isEmpty) return;
+    final next = index + delta;
+    if (next >= 0 && next < widget.gallery.length) setState(() => index = next);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final item = widget.gallery.isEmpty ? widget.item : widget.gallery[index];
+    final collection = widget.collection;
+    final download = widget.download;
+    final image = publicHttps(
+      item['original_url'] as String? ?? item['preview_url'] as String?,
+    );
+    final source = publicHttps(item['source_url'] as String?);
+    return Focus(
+      focusNode: focus,
+      autofocus: true,
+      onKeyEvent: (_, event) {
+        if (event is! KeyDownEvent) return KeyEventResult.ignored;
+        if (event.logicalKey == LogicalKeyboardKey.arrowRight) {
+          move(1);
+          return KeyEventResult.handled;
+        }
+        if (event.logicalKey == LogicalKeyboardKey.arrowLeft) {
+          move(-1);
+          return KeyEventResult.handled;
+        }
+        if (event.logicalKey == LogicalKeyboardKey.keyF) {
+          toggleFullscreen();
+          return KeyEventResult.handled;
+        }
+        if (event.logicalKey == LogicalKeyboardKey.escape) {
+          if (fullscreen) {
+            toggleFullscreen();
+          } else {
+            Navigator.maybePop(context);
+          }
+          return KeyEventResult.handled;
+        }
+        return KeyEventResult.ignored;
+      },
+      child: Scaffold(
+        floatingActionButton: fullscreen
+            ? FloatingActionButton.small(
+                tooltip: 'Exit fullscreen',
+                onPressed: toggleFullscreen,
+                child: const Icon(Icons.fullscreen_exit),
+              )
+            : null,
+        appBar: fullscreen
+            ? null
+            : AppBar(
+                title: Text(item['title'] as String? ?? 'Image'),
+                actions: [
+                  IconButton(
+                    tooltip: 'Fullscreen (F)',
+                    onPressed: toggleFullscreen,
+                    icon: const Icon(Icons.fullscreen),
+                  ),
+                  if (widget.gallery.isNotEmpty) ...[
+                    IconButton(
+                      tooltip: 'Previous image',
+                      onPressed: index > 0 ? () => move(-1) : null,
+                      icon: const Icon(Icons.chevron_left),
+                    ),
+                    Center(
+                      child: Text('${index + 1} / ${widget.gallery.length}'),
+                    ),
+                    IconButton(
+                      tooltip: 'Next image',
+                      onPressed: index + 1 < widget.gallery.length
+                          ? () => move(1)
+                          : null,
+                      icon: const Icon(Icons.chevron_right),
+                    ),
+                  ],
+                ],
+              ),
+        body: Column(
+          children: [
+            Expanded(
+              child: image == null
+                  ? const Center(child: Text('No permitted image URL'))
+                  : InteractiveViewer(
+                      minScale: 0.5,
+                      maxScale: 8,
+                      child: Center(
+                        child: NativeMediaImage(
+                          provider: item['provider'] as String,
+                          url: image.toString(),
+                          size: 2048,
+                          fit: BoxFit.contain,
+                          showPlaybackControls: true,
+                        ),
+                      ),
+                    ),
+            ),
+            if (!fullscreen)
+              Padding(
+                padding: const EdgeInsets.all(16),
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(
+                    maxHeight: MediaQuery.sizeOf(context).height * 0.42,
+                  ),
+                  child: SingleChildScrollView(
+                    child: Column(
+                      children: [
+                        Text(
+                          '${item['author'] ?? 'Unknown creator'} · ${item['license'] ?? 'License not supplied'}',
+                        ),
+                        if (item['attribution'] != null)
+                          Text(
+                            item['attribution'] as String,
+                            maxLines: 3,
+                            overflow: TextOverflow.ellipsis,
+                            textAlign: TextAlign.center,
+                          ),
+                        if (item['width'] != null && item['height'] != null)
+                          Text('${item['width']} × ${item['height']}'),
+                        if (item['tags'] is List &&
+                            (item['tags'] as List).isNotEmpty)
+                          Text(
+                            (item['tags'] as List).take(16).join(' · '),
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        if ((item['_sources'] as List?) != null &&
+                            (item['_sources'] as List).length > 1)
+                          ExpansionTile(
+                            title: Text(
+                              '${(item['_sources'] as List).length} original sources',
+                            ),
+                            children: (item['_sources'] as List)
+                                .cast<Json>()
+                                .map(
+                                  (s) => ListTile(
+                                    title: Text(
+                                      '${s['provider']} · ${s['author'] ?? 'Unknown creator'}',
+                                    ),
+                                    subtitle: Text(
+                                      '${s['license'] ?? 'License not supplied'}\n${s['attribution'] ?? ''}',
+                                    ),
+                                    onTap: () {
+                                      final link = publicHttps(
+                                        s['source_url'] as String?,
+                                      );
+                                      if (link != null) {
+                                        launchUrl(
+                                          link,
+                                          mode: LaunchMode.externalApplication,
+                                        );
+                                      }
+                                    },
+                                  ),
+                                )
+                                .toList(),
+                          ),
+                        const SizedBox(height: 8),
+                        Wrap(
+                          spacing: 12,
+                          children: [
+                            if (collection != null &&
+                                permittedLibraryMedia(item))
+                              TextButton.icon(
+                                onPressed: () => collection(item),
+                                icon: const Icon(
+                                  Icons.collections_bookmark_outlined,
+                                ),
+                                label: const Text('Collection'),
+                              ),
+                            if (download != null &&
+                                item['download_allowed'] == true)
+                              TextButton.icon(
+                                onPressed: () {
+                                  download(item);
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    const SnackBar(
+                                      content: Text('Added to download queue'),
+                                    ),
+                                  );
+                                },
+                                icon: const Icon(Icons.download),
+                                label: const Text('Download'),
+                              ),
+                            TextButton.icon(
+                              onPressed: image == null
+                                  ? null
+                                  : () => Clipboard.setData(
+                                      ClipboardData(text: image.toString()),
+                                    ),
+                              icon: const Icon(Icons.link),
+                              label: const Text('Copy image URL'),
+                            ),
+                            TextButton.icon(
+                              onPressed: source == null
+                                  ? null
+                                  : () => launchUrl(
+                                      source,
+                                      mode: LaunchMode.externalApplication,
+                                    ),
+                              icon: const Icon(Icons.open_in_new),
+                              label: const Text('Original source'),
+                            ),
+                            TextButton.icon(
+                              onPressed: source == null
+                                  ? null
+                                  : () => Clipboard.setData(
+                                      ClipboardData(text: source.toString()),
+                                    ),
+                              icon: const Icon(Icons.copy),
+                              label: const Text('Copy source'),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _LibraryItemsPage extends StatefulWidget {
+  const _LibraryItemsPage({
+    required this.state,
+    required this.engine,
+    this.name,
+  });
+  final _YasomiAppState state;
+  final Engine engine;
+  final String? name;
+  @override
+  State<_LibraryItemsPage> createState() => _LibraryItemsPageState();
+}
+
+class _LibraryItemsPageState extends State<_LibraryItemsPage> {
+  String query = '';
+  @override
+  Widget build(BuildContext context) {
+    final keys = widget.name == null
+        ? widget.state.favorites.keys.toSet()
+        : widget.state.collections[widget.name] ?? <String>{};
+    final items = keys
+        .map((k) => widget.state.favorites[k])
+        .whereType<Json>()
+        .where(
+          (m) =>
+              '${m['title']} ${m['author']} ${(m['tags'] as List?)?.join(' ')}'
+                  .toLowerCase()
+                  .contains(query.toLowerCase()),
+        )
+        .toList();
+    final body = Column(
+      children: [
+        Padding(
+          padding: const EdgeInsets.all(16),
+          child: TextField(
+            onChanged: (value) => setState(() => query = value),
+            decoration: const InputDecoration(
+              labelText: 'Search saved images',
+              prefixIcon: Icon(Icons.search),
+            ),
+          ),
+        ),
+        Expanded(
+          child: MediaGrid(
+            items: items,
+            saved: widget.state.favorites.keys.toSet(),
+            favorite: (item) {
+              widget.state.favorite(item);
+              setState(() {});
+            },
+            collection: (item) => widget.state.addToCollection(context, item),
+            download: (item) => widget.state.queueDownload(item, widget.engine),
+          ),
+        ),
+      ],
+    );
+    return widget.name == null
+        ? body
+        : Scaffold(
+            appBar: AppBar(title: Text(widget.name!)),
+            body: body,
+          );
+  }
+}
+
+class _CollectionsPage extends StatefulWidget {
+  const _CollectionsPage({required this.state, required this.engine});
+  final _YasomiAppState state;
+  final Engine engine;
+  @override
+  State<_CollectionsPage> createState() => _CollectionsPageState();
+}
+
+class _CollectionsPageState extends State<_CollectionsPage> {
+  @override
+  Widget build(BuildContext context) => ListView(
+    padding: const EdgeInsets.all(20),
+    children: [
+      Row(
+        children: [
+          Expanded(
+            child: Text(
+              'Your collections',
+              style: Theme.of(context).textTheme.headlineMedium,
+            ),
+          ),
+          FilledButton.icon(
+            onPressed: () async {
+              final name = await widget.state.askText(
+                context,
+                'New collection',
+              );
+              if (name != null &&
+                  name.isNotEmpty &&
+                  name.length <= 120 &&
+                  mounted) {
+                widget.state.setState(
+                  () => widget.state.collections.putIfAbsent(name, () => {}),
+                );
+                setState(() {});
+                widget.state.save();
+              }
+            },
+            icon: const Icon(Icons.add),
+            label: const Text('New'),
+          ),
+        ],
+      ),
+      const SizedBox(height: 16),
+      if (widget.state.collections.isEmpty)
+        const Padding(
+          padding: EdgeInsets.all(24),
+          child: Text(
+            'Create a collection, then add images from the media viewer.',
+          ),
+        ),
+      ...widget.state.collections.entries.map((entry) {
+        final cover = entry.value
+            .map((k) => widget.state.favorites[k])
+            .whereType<Json>()
+            .firstOrNull;
+        return Card(
+          child: ListTile(
+            leading: cover?['preview_url'] is String
+                ? SizedBox(
+                    width: 48,
+                    height: 48,
+                    child: NativeMediaImage(
+                      provider: cover!['provider'] as String,
+                      url: cover['preview_url'] as String,
+                      size: 96,
+                      fit: BoxFit.cover,
+                    ),
+                  )
+                : const Icon(Icons.collections_bookmark_outlined),
+            title: Text(entry.key),
+            subtitle: Text(
+              '${entry.value.where(widget.state.favorites.containsKey).length} images',
+            ),
+            onTap: () => Navigator.push(
+              context,
+              MaterialPageRoute<void>(
+                builder: (_) => _LibraryItemsPage(
+                  state: widget.state,
+                  engine: widget.engine,
+                  name: entry.key,
+                ),
+              ),
+            ),
+            trailing: PopupMenuButton<String>(
+              onSelected: (action) async {
+                if (action == 'rename') {
+                  final name = await widget.state.askText(
+                    context,
+                    'Rename collection',
+                    initial: entry.key,
+                  );
+                  if (name != null &&
+                      name.isNotEmpty &&
+                      name.length <= 120 &&
+                      !widget.state.collections.containsKey(name) &&
+                      mounted) {
+                    widget.state.setState(() {
+                      widget.state.collections[name] = widget.state.collections
+                          .remove(entry.key)!;
+                    });
+                    setState(() {});
+                    widget.state.save();
+                  }
+                }
+                if (action == 'remove') {
+                  if (!context.mounted) return;
+                  final yes = await showDialog<bool>(
+                    context: context,
+                    builder: (c) => AlertDialog(
+                      title: Text('Remove ${entry.key}?'),
+                      content: const Text(
+                        'Saved favorites and downloaded files are preserved.',
+                      ),
+                      actions: [
+                        TextButton(
+                          onPressed: () => Navigator.pop(c, false),
+                          child: const Text('Cancel'),
+                        ),
+                        TextButton(
+                          onPressed: () => Navigator.pop(c, true),
+                          child: const Text('Remove'),
+                        ),
+                      ],
+                    ),
+                  );
+                  if (yes == true && mounted) {
+                    widget.state.setState(
+                      () => widget.state.collections.remove(entry.key),
+                    );
+                    setState(() {});
+                    widget.state.save();
+                  }
+                }
+              },
+              itemBuilder: (_) => const [
+                PopupMenuItem(value: 'rename', child: Text('Rename')),
+                PopupMenuItem(
+                  value: 'remove',
+                  child: Text('Remove collection'),
+                ),
+              ],
+            ),
+          ),
+        );
+      }),
+    ],
+  );
+}
+
+class _DownloadsPage extends StatefulWidget {
+  const _DownloadsPage({required this.state, required this.engine});
+  final _YasomiAppState state;
+  final Engine engine;
+  @override
+  State<_DownloadsPage> createState() => _DownloadsPageState();
+}
+
+class _DownloadsPageState extends State<_DownloadsPage> {
+  @override
+  Widget build(BuildContext context) => ListView(
+    padding: const EdgeInsets.all(20),
+    children: [
+      Text('Downloads', style: Theme.of(context).textTheme.headlineMedium),
+      const SizedBox(height: 12),
+      const Text(
+        'Files are verified before completion. One download at a time; original source permissions apply.',
+      ),
+      if (widget.state.downloads.isEmpty)
+        const Padding(
+          padding: EdgeInsets.all(24),
+          child: Text('Download permitted media from the image viewer.'),
+        ),
+      ...widget.state.downloads.map(
+        (job) => Card(
+          child: Padding(
+            padding: const EdgeInsets.all(12),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  (job['media'] as Json)['title'] as String? ??
+                      job['filename'] as String,
+                ),
+                Text(
+                  '${job['status']} · ${((job['bytes'] as num? ?? 0) / 1024).toStringAsFixed(0)} KiB',
+                ),
+                if (job['status'] == 'Downloading')
+                  LinearProgressIndicator(
+                    value: job['total'] is num && (job['total'] as num) > 0
+                        ? (job['bytes'] as num) / (job['total'] as num)
+                        : null,
+                  ),
+                if (job['path'] != null) SelectableText(job['path'] as String),
+                if (job['error'] != null)
+                  Text(
+                    job['error'] as String,
+                    maxLines: 3,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                Wrap(
+                  children: [
+                    if (['Queued', 'Downloading'].contains(job['status']))
+                      TextButton(
+                        onPressed: () async {
+                          await widget.state.cancelJob(job, widget.engine);
+                          if (mounted) setState(() {});
+                        },
+                        child: const Text('Cancel'),
+                      ),
+                    if ([
+                      'Failed',
+                      'Cancelled',
+                      'Interrupted',
+                    ].contains(job['status']))
+                      TextButton(
+                        onPressed: () {
+                          widget.state.setState(() => job['status'] = 'Queued');
+                          setState(() {});
+                          if (!widget.state.downloading) {
+                            widget.state.runDownloads(widget.engine);
+                          }
+                        },
+                        child: const Text('Retry'),
+                      ),
+                    if (job['path'] != null)
+                      TextButton(
+                        onPressed: () => Clipboard.setData(
+                          ClipboardData(text: job['path'] as String),
+                        ),
+                        child: const Text('Copy file path'),
+                      ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    ],
+  );
+}
+
+class _ProviderManagement extends ConsumerStatefulWidget {
+  const _ProviderManagement({required this.state});
+  final _YasomiAppState state;
+  @override
+  ConsumerState<_ProviderManagement> createState() =>
+      _ProviderManagementState();
+}
+
+class _ProviderManagementState extends ConsumerState<_ProviderManagement> {
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: const Text('Manage providers')),
+    body: ref
+        .watch(providersProvider)
+        .when(
+          loading: () => const Center(child: CircularProgressIndicator()),
+          error: (e, st) => Center(child: Text('$e')),
+          data: (providers) {
+            final order = [
+              ...widget.state.providerOrder.where(
+                (id) => providers.any((p) => p['id'] == id),
+              ),
+              ...providers
+                  .map((p) => p['id'] as String)
+                  .where((id) => !widget.state.providerOrder.contains(id)),
+            ];
+            return ReorderableListView(
+              onReorderItem: (oldIndex, newIndex) {
+                final item = order.removeAt(oldIndex);
+                order.insert(newIndex, item);
+                widget.state.setState(
+                  () => widget.state.providerOrder
+                    ..clear()
+                    ..addAll(order),
+                );
+                setState(() {});
+                widget.state.save();
+              },
+              children: order.map((id) {
+                final p = providers.firstWhere((p) => p['id'] == id);
+                return CheckboxListTile(
+                  key: ValueKey(id),
+                  title: Text(p['name'] as String),
+                  subtitle: Text('${p['category']} · ${p['status']}'),
+                  value: !widget.state.hidden.contains(id),
+                  onChanged: (visible) {
+                    widget.state.setState(() {
+                      if (visible == true) {
+                        widget.state.hidden.remove(id);
+                      } else {
+                        widget.state.hidden.add(id);
+                      }
+                    });
+                    setState(() {});
+                    widget.state.save();
+                  },
+                );
+              }).toList(),
+            );
+          },
+        ),
+  );
+}
