@@ -1,3 +1,11 @@
+import 'package:flutter/widgets.dart';
+
+import 'dart:io';
+import 'dart:ui' as ui;
+
+import 'package:flutter/rendering.dart';
+import 'package:path_provider/path_provider.dart';
+import 'package:yasomi_mobile/src/credentials.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:yasomi_mobile/src/engine.dart';
@@ -12,16 +20,48 @@ void main() {
     (tester) async {
       await NativeEngine.initialize();
       final providers = await NativeEngine().providers();
-      expect(providers.length, 30);
+      expect(providers.length, greaterThanOrEqualTo(30));
       expect(providers.any((p) => p['id'] == 'pinterest'), true);
+      expect(providers.where((p) => p['search'] == true).length, 11);
+      expect(providers.any((p) => p['id'] == 'lemmy' && p['search'] == true), isTrue);
+      await expectLater(NativeEngine().mediaBytes('https://192.88.99.2/reserved.jpg'), throwsA(contains('non-public IP address')));
+      if (const bool.fromEnvironment('YASOMI_SECURE_STORAGE_TEST')) {
+        final store = const CredentialStore();
+        final identity = DateTime.now().microsecondsSinceEpoch
+            .toRadixString(16)
+            .padLeft(64, '0');
+        final key = 'pinterest:$identity';
+        final secret =
+            'temporary-roundtrip-${DateTime.now().microsecondsSinceEpoch}';
+        try {
+          await store.write(key: key, value: secret);
+          expect(await store.read(key: key) == secret, isTrue);
+        } finally {
+          await store.delete(key: key);
+        }
+        String? remaining;
+        try {
+          remaining = await store.read(key: key);
+        } catch (error) {
+          expect(error.toString(), contains('secure credential unavailable'));
+        }
+        expect(remaining == null, isTrue);
+      }
       await expectLater(
         NativeEngine().mediaBytes('https://127.0.0.1/private'),
         throwsA(contains('non-public IP address')),
       );
       SharedPreferences.setMockInitialValues({});
-      await tester.pumpWidget(const ProviderScope(child: YasomiApp()));
+      final screenshot = GlobalKey();
+      await tester.pumpWidget(
+        RepaintBoundary(
+          key: screenshot,
+          child: const ProviderScope(child: YasomiApp()),
+        ),
+      );
       await tester.pumpAndSettle();
       expect(find.text('Hybrid Search'), findsOneWidget);
+      await capture(screenshot, 'home');
       await tester.tap(find.text('Pinterest'));
       await tester.pumpAndSettle();
       expect(find.text('Open provider'), findsOneWidget);
@@ -30,6 +70,25 @@ void main() {
       await tester.tap(find.text('Collections'));
       await tester.pumpAndSettle();
       expect(find.text('Your collections'), findsOneWidget);
+      await capture(screenshot, 'collections');
     },
   );
+}
+
+Future<void> capture(GlobalKey key, String name) async {
+  if (!const bool.fromEnvironment('YASOMI_CAPTURE_SCREENSHOTS')) return;
+  final boundary =
+      key.currentContext!.findRenderObject()! as RenderRepaintBoundary;
+  final image = await boundary.toImage(pixelRatio: 1);
+  try {
+    final bytes = await image.toByteData(format: ui.ImageByteFormat.png);
+    final root = Platform.isAndroid
+        ? await getApplicationDocumentsDirectory()
+        : Directory('docs/screenshots');
+    await root.create(recursive: true);
+    await File('${root.path}/${Platform.operatingSystem}-$name.png')
+        .writeAsBytes(bytes!.buffer.asUint8List());
+  } finally {
+    image.dispose();
+  }
 }

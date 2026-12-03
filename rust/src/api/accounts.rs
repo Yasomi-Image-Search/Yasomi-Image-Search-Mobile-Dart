@@ -13,7 +13,7 @@ pub async fn vault_read(account: String) -> Result<Option<String>, String> {
     #[cfg(any(target_os = "windows", target_os = "linux", target_os = "macos"))]
     {
         tokio::task::spawn_blocking(move || {
-            yasomi_engine::auth::CredentialVault::get("pinterest", &account)
+            yasomi_engine::auth::CredentialVault::get("pinterest-flutter", &account)
         })
         .await
         .map_err(|_| "credential worker stopped")?
@@ -30,7 +30,7 @@ pub async fn vault_write(account: String, secret: String) -> Result<(), String> 
     #[cfg(any(target_os = "windows", target_os = "linux", target_os = "macos"))]
     {
         tokio::task::spawn_blocking(move || {
-            yasomi_engine::auth::CredentialVault::set("pinterest", &account, &secret)
+            yasomi_engine::auth::CredentialVault::set("pinterest-flutter", &account, &secret)
         })
         .await
         .map_err(|_| "credential worker stopped")?
@@ -46,7 +46,7 @@ pub async fn vault_delete(account: String) -> Result<(), String> {
     #[cfg(any(target_os = "windows", target_os = "linux", target_os = "macos"))]
     {
         tokio::task::spawn_blocking(move || {
-            yasomi_engine::auth::CredentialVault::remove("pinterest", &account)
+            yasomi_engine::auth::CredentialVault::remove("pinterest-flutter", &account)
         })
         .await
         .map_err(|_| "credential worker stopped")?

@@ -11,8 +11,36 @@ import 'engine.dart';
 /// Disposing offscreen cards releases the provider's byte buffer.
 final mediaProvider = FutureProvider.autoDispose
     .family<Uint8List, (String, String)>((ref, key) async {
-      return ref.read(engineProvider).mediaBytes(key.$2, provider: key.$1);
+      final engine = ref.read(engineProvider);
+      final job =
+          'preview-${DateTime.now().microsecondsSinceEpoch}-${_mediaJobSequence++}';
+      ref.onDispose(() {
+        unawaited(engine.cancelMedia(job));
+      });
+      return engine.mediaBytes(key.$2, provider: key.$1, requestId: job);
     });
+
+int _mediaJobSequence = 0;
+int _activeDecodes = 0;
+final _decodeWaiters = <Completer<void>>[];
+Future<T> _withDecodeSlot<T>(Future<T> Function() decode) async {
+  if (_activeDecodes < 2) {
+    _activeDecodes++;
+  } else {
+    final waiter = Completer<void>();
+    _decodeWaiters.add(waiter);
+    await waiter.future;
+  }
+  try {
+    return await decode();
+  } finally {
+    if (_decodeWaiters.isEmpty) {
+      _activeDecodes--;
+    } else {
+      _decodeWaiters.removeAt(0).complete();
+    }
+  }
+}
 
 class NativeMediaImage extends ConsumerWidget {
   const NativeMediaImage({
@@ -135,41 +163,52 @@ class _BoundedMediaState extends State<BoundedMedia>
       if (widget.bytes.isEmpty || widget.bytes.length > 12 * 1024 * 1024) {
         throw StateError('Media exceeds byte budget');
       }
-      buffer = await ui.ImmutableBuffer.fromUint8List(widget.bytes);
-      descriptor = await ui.ImageDescriptor.encoded(buffer);
-      if (descriptor.width <= 0 ||
-          descriptor.height <= 0 ||
-          descriptor.width * descriptor.height > 32 * 1024 * 1024) {
-        throw StateError('Media dimensions exceed decode budget');
-      }
-      final scale =
-          (widget.size /
-                  ((descriptor.width > descriptor.height)
-                      ? descriptor.width
-                      : descriptor.height))
-              .clamp(0.0, 1.0);
-      own = await descriptor.instantiateCodec(
-        targetWidth: (descriptor.width * scale).round().clamp(1, widget.size),
-        targetHeight: (descriptor.height * scale).round().clamp(1, widget.size),
-      );
-      if (!mounted || id != generation) {
-        own.dispose();
-        return;
-      }
-      frames = own.frameCount;
-      limited =
-          frames > 120 ||
-          (frames > 1 &&
-              descriptor.width * descriptor.height > 4 * 1024 * 1024);
-      final first = await own.getNextFrame();
-      if (!mounted || id != generation) {
-        first.image.dispose();
-        own.dispose();
-        return;
-      }
-      codec = own;
-      own = null;
-      setState(() => image = first.image);
+      await _withDecodeSlot(() async {
+        if (!mounted || id != generation) return;
+        buffer = await ui.ImmutableBuffer.fromUint8List(widget.bytes);
+        descriptor = await ui.ImageDescriptor.encoded(buffer!);
+        if (descriptor!.width <= 0 ||
+            descriptor!.height <= 0 ||
+            descriptor!.width * descriptor!.height > 32 * 1024 * 1024) {
+          throw StateError('Media dimensions exceed decode budget');
+        }
+        final scale =
+            (widget.size /
+                    ((descriptor!.width > descriptor!.height)
+                        ? descriptor!.width
+                        : descriptor!.height))
+                .clamp(0.0, 1.0);
+        own = await descriptor!.instantiateCodec(
+          targetWidth: (descriptor!.width * scale).round().clamp(
+            1,
+            widget.size,
+          ),
+          targetHeight: (descriptor!.height * scale).round().clamp(
+            1,
+            widget.size,
+          ),
+        );
+        if (!mounted || id != generation) {
+          own!.dispose();
+          return;
+        }
+        frames = own!.frameCount;
+        limited =
+            frames > 120 ||
+            (frames > 1 &&
+                (descriptor!.width * descriptor!.height > 4 * 1024 * 1024 ||
+                    frames * descriptor!.width * descriptor!.height >
+                        16 * 1024 * 1024));
+        final first = await own!.getNextFrame();
+        if (!mounted || id != generation) {
+          first.image.dispose();
+          own!.dispose();
+          return;
+        }
+        codec = own;
+        own = null;
+        setState(() => image = first.image);
+      });
     } catch (_) {
       own?.dispose();
       if (mounted && id == generation) setState(() => failed = true);
@@ -202,7 +241,10 @@ class _BoundedMediaState extends State<BoundedMedia>
     decoding = true;
     Duration delay = const Duration(milliseconds: 40);
     try {
-      final next = await own.getNextFrame();
+      final next = await _withDecodeSlot(() async {
+        if (!mounted || id != generation) throw StateError('Stale decoder');
+        return own.getNextFrame();
+      });
       if (!mounted || id != generation) {
         next.image.dispose();
         return;
@@ -249,7 +291,12 @@ class _BoundedMediaState extends State<BoundedMedia>
           Positioned(
             bottom: 12,
             child: limited
-                ? const Chip(label: Text('Animation exceeds playback limits'))
+                ? const Material(
+                    type: MaterialType.transparency,
+                    child: Chip(
+                      label: Text('Animation exceeds playback limits'),
+                    ),
+                  )
                 : FilledButton.tonalIcon(
                     onPressed: visible
                         ? () {

@@ -133,8 +133,14 @@ abstract class Engine {
     String? requestId,
   });
   Future<void> cancelSearch(String requestId) async {}
-  Future<Uint8List> mediaBytes(String url, {String provider = 'openverse'}) =>
-      Future.error(StateError('Native media loading unavailable'));
+  Future<Uint8List> mediaBytes(
+    String url, {
+    String provider = 'openverse',
+    String? requestId,
+  }) => Future.error(StateError('Native media loading unavailable'));
+  Future<void> cancelMedia(String requestId) async {}
+  Future<Json?> checkUpdates(bool prerelease, String trustedKey) =>
+      Future.error(StateError('Native updates unavailable'));
   Future<List<Json>> present(
     List<Json> results,
     String query,
@@ -204,8 +210,32 @@ class NativeEngine implements Engine {
   }
 
   @override
-  Future<Uint8List> mediaBytes(String url, {String provider = 'openverse'}) =>
-      native.mediaBytes(provider: provider, url: url);
+  Future<Uint8List> mediaBytes(
+    String url, {
+    String provider = 'openverse',
+    String? requestId,
+  }) => (() {
+    final job =
+        requestId ??
+        'media-${DateTime.now().microsecondsSinceEpoch}-${_mediaSequence++}';
+    native.registerMediaJob(jobId: job);
+    return native.mediaBytes(provider: provider, url: url, jobId: job);
+  })();
+  static int _mediaSequence = 0;
+  @override
+  Future<void> cancelMedia(String requestId) async {
+    native.cancelMediaJob(jobId: requestId);
+  }
+
+  @override
+  Future<Json?> checkUpdates(bool prerelease, String trustedKey) async =>
+      jsonDecode(
+        await native.checkUpdatesJson(
+          currentVersion: '0.1.0',
+          prerelease: prerelease,
+          trustedKey: trustedKey,
+        ),
+      ) as Json?;
   @override
   Future<void> configureCache(int bytes, int ttlSeconds) =>
       native.configureMediaCache(bytes: bytes, ttlSeconds: ttlSeconds);

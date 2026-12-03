@@ -473,6 +473,11 @@ class _Home extends ConsumerStatefulWidget {
 
 class _HomeState extends ConsumerState<_Home> {
   int destination = 0;
+  bool updateBusy = false;
+  bool prereleaseUpdates = false;
+  static const updateKey = String.fromEnvironment('YASOMI_UPDATE_PUBLIC_KEY');
+  bool get updatesConfigured =>
+      RegExp(r'^[a-fA-F0-9]{64}$').hasMatch(updateKey);
   void open(List<Json> providers, String title) => Navigator.push(
     context,
     MaterialPageRoute<void>(
@@ -832,6 +837,81 @@ class _HomeState extends ConsumerState<_Home> {
                 widget.state.save();
               }
             },
+          ),
+          SwitchListTile(
+            title: const Text('Include prerelease updates'),
+            value: prereleaseUpdates,
+            onChanged: updateBusy
+                ? null
+                : (value) => setState(() => prereleaseUpdates = value),
+          ),
+          ListTile(
+            title: Text(
+              updateBusy ? 'Checking signed updates…' : 'Check for updates',
+            ),
+            subtitle: Text(
+              updatesConfigured
+                  ? 'Manually verify signed ${prereleaseUpdates ? 'stable and prerelease' : 'stable'} release metadata'
+                  : 'Unconfigured: this build has no trusted publisher public key',
+            ),
+            enabled: updatesConfigured && !updateBusy,
+            onTap: !updatesConfigured || updateBusy
+                ? null
+                : () async {
+                    setState(() => updateBusy = true);
+                    try {
+                      final release = await ref
+                          .read(engineProvider)
+                          .checkUpdates(prereleaseUpdates, updateKey);
+                      if (!context.mounted) return;
+                      await showDialog<void>(
+                        context: context,
+                        builder: (context) => AlertDialog(
+                          title: Text(
+                            release == null
+                                ? 'No newer signed release'
+                                : 'Yasomi ${release['version']}',
+                          ),
+                          content: SizedBox(
+                            width: 520,
+                            child: SingleChildScrollView(
+                              child: SelectableText(
+                                release == null
+                                    ? 'No newer compatible release was found in the selected channel.'
+                                    : release['release_notes'] as String,
+                              ),
+                            ),
+                          ),
+                          actions: [
+                            if (release != null)
+                              TextButton(
+                                onPressed: () async {
+                                  await launchUrl(
+                                    Uri.parse(
+                                      'https://github.com/Yasomi-Image-Search/Yasomi-Image-Search-Installer/releases',
+                                    ),
+                                    mode: LaunchMode.externalApplication,
+                                  );
+                                },
+                                child: const Text('Open releases'),
+                              ),
+                            TextButton(
+                              onPressed: () => Navigator.pop(context),
+                              child: const Text('Close'),
+                            ),
+                          ],
+                        ),
+                      );
+                    } catch (_) {
+                      if (mounted) {
+                        widget.state.setState(
+                          () => widget.state.storageError = 'Update metadata could not be authenticated or retrieved.',
+                        );
+                      }
+                    } finally {
+                      if (mounted) setState(() => updateBusy = false);
+                    }
+                  },
           ),
           const AboutListTile(
             applicationName: 'Yasomi Image Search',

@@ -7,3 +7,4 @@ analyzer:
     - linux/**
     # Vendored tooling has its own pubspec and is compiled by native builds.
     - rust_builder/cargokit/**
+    - android/**

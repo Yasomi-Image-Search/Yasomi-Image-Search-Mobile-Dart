@@ -15,22 +15,76 @@ fn jobs() -> &'static Mutex<HashMap<String, DownloadJob>> {
     JOBS.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
-pub async fn media_bytes(provider: String, url: String) -> Result<Vec<u8>, String> {
+fn media_jobs() -> &'static Mutex<HashMap<String, CancellationToken>> {
+    static JOBS: OnceLock<Mutex<HashMap<String, CancellationToken>>> = OnceLock::new();
+    JOBS.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+#[frb(sync)]
+pub fn register_media_job(job_id: String) -> Result<(), String> {
+    if job_id.is_empty() || job_id.len() > 128 {
+        return Err("invalid media job".into());
+    }
+    let mut jobs = media_jobs().lock().map_err(|_| "media state unavailable")?;
+    if jobs.len() >= 128 || jobs.contains_key(&job_id) {
+        return Err("too many pending media requests".into());
+    }
+    jobs.insert(job_id, CancellationToken::new());
+    Ok(())
+}
+
+#[frb(sync)]
+pub fn cancel_media_job(job_id: String) -> bool {
+    if let Ok(jobs) = media_jobs().lock() {
+        if let Some(token) = jobs.get(&job_id) {
+            token.cancel();
+            return true;
+        }
+    }
+    false
+}
+
+pub async fn media_bytes(provider: String, url: String, job_id: String) -> Result<Vec<u8>, String> {
+    let token = media_jobs()
+        .lock()
+        .map_err(|_| "media state unavailable")?
+        .get(&job_id)
+        .cloned()
+        .ok_or("unknown media job")?;
     static SLOTS: OnceLock<tokio::sync::Semaphore> = OnceLock::new();
-    let _slot = SLOTS
-        .get_or_init(|| tokio::sync::Semaphore::new(4))
-        .acquire()
-        .await
-        .map_err(|_| "media workers unavailable")?;
-    static MEDIA_GATE: OnceLock<tokio::sync::Semaphore> = OnceLock::new();
-    let _permit = MEDIA_GATE
-        .get_or_init(|| tokio::sync::Semaphore::new(4))
-        .acquire()
-        .await
-        .map_err(|_| "media loader stopped")?;
-    yasomi_engine::api::cached_media_bytes(provider, url, 12 * 1024 * 1024)
-        .await
-        .map_err(|e| e.to_string())
+    let result = tokio::select! {
+        biased;
+        _ = token.cancelled() => Err("media request cancelled".into()),
+        value = async {
+            let _slot = SLOTS.get_or_init(|| tokio::sync::Semaphore::new(4))
+                .acquire().await.map_err(|_| "media workers unavailable")?;
+            yasomi_engine::api::cached_media_bytes(provider, url, 12 * 1024 * 1024)
+                .await.map_err(|e| e.to_string())
+        } => value,
+    };
+    if let Ok(mut jobs) = media_jobs().lock() {
+        jobs.remove(&job_id);
+    }
+    result
+}
+
+pub async fn check_updates_json(
+    current_version: String,
+    prerelease: bool,
+    trusted_key: String,
+) -> Result<String, String> {
+    tokio::task::spawn_blocking(move || {
+        let channel = if prerelease {
+            yasomi_installer::updates::Channel::Prerelease
+        } else {
+            yasomi_installer::updates::Channel::Stable
+        };
+        let release = yasomi_installer::updates::check(&current_version, channel, &trusted_key)
+            .map_err(|e| e.to_string())?;
+        serde_json::to_string(&release).map_err(|_| "invalid update response".into())
+    })
+    .await
+    .map_err(|_| "update worker unavailable")?
 }
 
 pub async fn configure_media_cache(bytes: u32, ttl_seconds: u32) -> Result<(), String> {
@@ -167,4 +221,31 @@ pub async fn cancel_search(job_id: String) -> bool {
 #[frb(init)]
 pub fn init_app() {
     flutter_rust_bridge::setup_default_user_utils();
+}
+
+#[cfg(test)]
+mod media_tests {
+    use super::*;
+    #[tokio::test(flavor = "current_thread")]
+    async fn cancellation_releases_registered_media_without_fetch() {
+        let job = "unit-cancelled-preview".to_string();
+        register_media_job(job.clone()).unwrap();
+        assert!(register_media_job(job.clone()).is_err());
+        assert!(cancel_media_job(job.clone()));
+        let result = media_bytes(
+            "openverse".into(),
+            "https://example.com/image.jpg".into(),
+            job.clone(),
+        )
+        .await;
+        assert_eq!(result.unwrap_err(), "media request cancelled");
+        assert!(!cancel_media_job(job.clone()));
+        assert!(!media_jobs().lock().unwrap().contains_key(&job));
+    }
+    #[tokio::test(flavor = "current_thread")]
+    async fn updates_reject_missing_publisher_trust_before_network() {
+        assert!(check_updates_json("0.1.0".into(), false, String::new())
+            .await
+            .is_err());
+    }
 }

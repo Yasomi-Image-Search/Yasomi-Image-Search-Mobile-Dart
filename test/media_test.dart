@@ -1,3 +1,7 @@
+import 'dart:async';
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
 import 'dart:io';
 import 'dart:convert';
 
@@ -8,7 +12,56 @@ import 'package:yasomi_mobile/src/app.dart';
 import 'package:yasomi_mobile/src/engine.dart';
 import 'package:yasomi_mobile/src/media.dart';
 
+class PendingMediaEngine extends Engine {
+  String? requested;
+  final cancelled = <String>[];
+  @override
+  Future<List<Json>> providers() async => [];
+  @override
+  Future<Json> search(
+    String query,
+    String provider,
+    int page, {
+    bool safeOnly = true,
+    List<String> excludedTags = const [],
+    String? requestId,
+  }) async => {};
+  @override
+  Future<Uint8List> mediaBytes(
+    String url, {
+    String provider = 'openverse',
+    String? requestId,
+  }) {
+    requested = requestId;
+    return Completer<Uint8List>().future;
+  }
+
+  @override
+  Future<void> cancelMedia(String requestId) async {
+    cancelled.add(requestId);
+  }
+}
+
 void main() {
+  test(
+    'disposing an offscreen media provider cancels its native request',
+    () async {
+      final engine = PendingMediaEngine();
+      final container = ProviderContainer(
+        overrides: [engineProvider.overrideWithValue(engine)],
+      );
+      final subscription = container.listen(
+        mediaProvider(('openverse', 'https://example.com/preview.jpg')),
+        (_, _) {},
+      );
+      await container.pump();
+      expect(engine.requested, isNotNull);
+      subscription.close();
+      await container.pump();
+      expect(engine.cancelled, [engine.requested]);
+      container.dispose();
+    },
+  );
   test('a permitted source bookmark does not imply download permission', () {
     final item = <String, dynamic>{
       'provider': 'safebooru',
@@ -129,6 +182,35 @@ void main() {
     await tester.pumpWidget(const SizedBox());
     await tester.pump(const Duration(seconds: 1));
     expect(tester.takeException(), isNull);
+  });
+  testWidgets('total source canvas budget disables large aggregate animation', (
+    tester,
+  ) async {
+    final bytes = File('test/fixtures/canvas-budget.gif').readAsBytesSync();
+    await tester.pumpWidget(
+      MaterialApp(
+        home: BoundedMedia(
+          bytes: bytes,
+          size: 120,
+          fit: BoxFit.contain,
+          showPlaybackControls: true,
+        ),
+      ),
+    );
+    for (
+      var i = 0;
+      i < 30 &&
+          find.text('Animation exceeds playback limits').evaluate().isEmpty;
+      i++
+    ) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 20)),
+      );
+      await tester.pump();
+    }
+    expect(find.text('Animation exceeds playback limits'), findsOneWidget);
+    expect(find.text('Play animation'), findsNothing);
+    await tester.pumpWidget(const SizedBox());
   });
   testWidgets('oversized encoded payload is rejected before decoding', (
     tester,

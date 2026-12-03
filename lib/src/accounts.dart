@@ -30,8 +30,42 @@ final accountBackendProvider = Provider<AccountBackend>(
   (ref) => NativeAccountBackend(),
 );
 
+typedef PrivatePageRequest = Future<String> Function({
+  required String session,
+  required String kind,
+  String? board,
+  String? bookmark,
+});
+
+class _SessionGate {
+  int epoch = 0;
+  bool disconnected = false;
+  Future<void> tail = Future<void>.value();
+  Future<T> run<T>(Future<T> Function() task) async {
+    final before = tail;
+    final done = Completer<void>();
+    tail = done.future;
+    await before;
+    try {
+      return await task();
+    } finally {
+      done.complete();
+    }
+  }
+}
+
 class NativeAccountBackend implements AccountBackend {
-  static const _vault = CredentialStore();
+  NativeAccountBackend({
+    CredentialStore? vault,
+    PrivatePageRequest? pageRequest,
+  }) : _vault = vault ?? const CredentialStore(),
+       _pageRequest = pageRequest ?? native.pinterestPage;
+  final CredentialStore _vault;
+  final PrivatePageRequest _pageRequest;
+  static final _sessions = <String, _SessionGate>{};
+  _SessionGate _session(String account) =>
+      _sessions.putIfAbsent(account, _SessionGate.new);
+
   Future<SharedPreferences> get _prefs => SharedPreferences.getInstance();
   String _key(String id) {
     if (!RegExp(r'^[a-f0-9]{64}$').hasMatch(id)) {
@@ -57,7 +91,12 @@ class NativeAccountBackend implements AccountBackend {
     if (session == null) return null;
     final decoded = jsonDecode(session) as Json;
     final profile = decoded['profile'] as Json;
-    await _vault.write(key: _key(profile['id'] as String), value: session);
+    final gate = _session(profile['id'] as String);
+    await gate.run(() async {
+      gate.epoch++;
+      gate.disconnected = false;
+      await _vault.write(key: _key(profile['id'] as String), value: session);
+    });
     final identities = await accounts();
     identities.removeWhere((a) => a['id'] == profile['id']);
     identities.add(profile);
@@ -76,14 +115,20 @@ class NativeAccountBackend implements AccountBackend {
 
   @override
   Future<void> disconnect(String account) async {
-    await _vault.delete(key: _key(account));
-    final identities = await accounts();
-    identities.removeWhere((a) => a['id'] == account);
-    final prefs = await _prefs;
-    await prefs.setStringList(
-      'pinterestAccounts',
-      identities.map(jsonEncode).toList(),
-    );
+    _key(account);
+    final gate = _session(account);
+    gate.epoch++;
+    gate.disconnected = true;
+    await gate.run(() async {
+      await _vault.delete(key: _key(account));
+      final identities = await accounts();
+      identities.removeWhere((a) => a['id'] == account);
+      final prefs = await _prefs;
+      await prefs.setStringList(
+        'pinterestAccounts',
+        identities.map(jsonEncode).toList(),
+      );
+    });
   }
 
   @override
@@ -93,26 +138,40 @@ class NativeAccountBackend implements AccountBackend {
     String? board,
     String? bookmark,
   }) async {
-    final saved = await _vault.read(key: _key(account));
-    if (saved == null) throw StateError('Account needs reconnection');
-    final identity = (jsonDecode(saved) as Json)['profile'] as Json;
-    if (identity['id'] != account) {
-      throw StateError('Account session identity mismatch');
-    }
-    final response = jsonDecode(
-      await native.pinterestPage(
-        session: saved,
-        kind: kind,
-        board: board,
-        bookmark: bookmark,
-      ),
-    ) as Json;
-    // Persist refreshed authorization before returning private data to the UI.
-    await _vault.write(
-      key: _key(account),
-      value: response['session'] as String,
-    );
-    return response['page'] as Json;
+    _key(account);
+    final gate = _session(account);
+    final epoch = gate.epoch;
+    return gate.run(() async {
+      void ensureCurrent() {
+        if (gate.disconnected || gate.epoch != epoch) {
+          throw StateError('Account disconnected');
+        }
+      }
+
+      ensureCurrent();
+      final saved = await _vault.read(key: _key(account));
+      ensureCurrent();
+      if (saved == null) throw StateError('Account needs reconnection');
+      final identity = (jsonDecode(saved) as Json)['profile'] as Json;
+      if (identity['id'] != account) {
+        throw StateError('Account session identity mismatch');
+      }
+      final response = jsonDecode(
+        await _pageRequest(
+          session: saved,
+          kind: kind,
+          board: board,
+          bookmark: bookmark,
+        ),
+      ) as Json;
+      ensureCurrent();
+      await _vault.write(
+        key: _key(account),
+        value: response['session'] as String,
+      );
+      ensureCurrent();
+      return response['page'] as Json;
+    });
   }
 }
 

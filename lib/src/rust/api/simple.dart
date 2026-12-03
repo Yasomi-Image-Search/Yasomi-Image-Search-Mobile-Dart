@@ -7,11 +7,34 @@ import '../frb_generated.dart';
 
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `jobs`, `searches`
+// These functions are ignored because they are not marked as `pub`: `jobs`, `media_jobs`, `searches`
 // These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `DownloadJob`
 
-Future<Uint8List> mediaBytes({required String provider, required String url}) =>
-    RustLib.instance.api.crateApiSimpleMediaBytes(provider: provider, url: url);
+void registerMediaJob({required String jobId}) =>
+    RustLib.instance.api.crateApiSimpleRegisterMediaJob(jobId: jobId);
+
+bool cancelMediaJob({required String jobId}) =>
+    RustLib.instance.api.crateApiSimpleCancelMediaJob(jobId: jobId);
+
+Future<Uint8List> mediaBytes({
+  required String provider,
+  required String url,
+  required String jobId,
+}) => RustLib.instance.api.crateApiSimpleMediaBytes(
+  provider: provider,
+  url: url,
+  jobId: jobId,
+);
+
+Future<String> checkUpdatesJson({
+  required String currentVersion,
+  required bool prerelease,
+  required String trustedKey,
+}) => RustLib.instance.api.crateApiSimpleCheckUpdatesJson(
+  currentVersion: currentVersion,
+  prerelease: prerelease,
+  trustedKey: trustedKey,
+);
 
 Future<void> configureMediaCache({
   required int bytes,
