@@ -1,0 +1,40 @@
+[
+  {
+    "file": "app-release.apk",
+    "bytes": 67215456,
+    "sha256": "72706c28a7df042df8a652d549ff05cb9cfa7d332195793dfb85e902499bcf87",
+    "native": {
+      "armeabi-v7a": {
+        "bytes": 3161776,
+        "sha256": "830519cc47e97a6f9f3ad7959727b2d46e4bb125112ad495cf23d3f9e74f18cc"
+      },
+      "arm64-v8a": {
+        "bytes": 4963224,
+        "sha256": "2edc657336604ed7a746e354334272421c5345342592f3a1c35b267b6f8f085c"
+      },
+      "x86_64": {
+        "bytes": 5448952,
+        "sha256": "011ae1b8f37ef0d4d5bb75030ce5d20ab92264d5d8eb3d78d4045ea2b2e80696"
+      }
+    }
+  },
+  {
+    "file": "app-release.aab",
+    "bytes": 66828293,
+    "sha256": "3dbd05cf41d4d3dac69b62553f889b6783997e6009433ebb8c34b4a66d8d8231",
+    "native": {
+      "armeabi-v7a": {
+        "bytes": 3161776,
+        "sha256": "830519cc47e97a6f9f3ad7959727b2d46e4bb125112ad495cf23d3f9e74f18cc"
+      },
+      "arm64-v8a": {
+        "bytes": 4963224,
+        "sha256": "2edc657336604ed7a746e354334272421c5345342592f3a1c35b267b6f8f085c"
+      },
+      "x86_64": {
+        "bytes": 5448952,
+        "sha256": "011ae1b8f37ef0d4d5bb75030ce5d20ab92264d5d8eb3d78d4045ea2b2e80696"
+      }
+    }
+  }
+]

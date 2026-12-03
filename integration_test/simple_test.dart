@@ -23,8 +23,14 @@ void main() {
       expect(providers.length, greaterThanOrEqualTo(30));
       expect(providers.any((p) => p['id'] == 'pinterest'), true);
       expect(providers.where((p) => p['search'] == true).length, 11);
-      expect(providers.any((p) => p['id'] == 'lemmy' && p['search'] == true), isTrue);
-      await expectLater(NativeEngine().mediaBytes('https://192.88.99.2/reserved.jpg'), throwsA(contains('non-public IP address')));
+      expect(
+        providers.any((p) => p['id'] == 'lemmy' && p['search'] == true),
+        isTrue,
+      );
+      await expectLater(
+        NativeEngine().mediaBytes('https://192.88.99.2/reserved.jpg'),
+        throwsA(contains('non-public IP address')),
+      );
       if (const bool.fromEnvironment('YASOMI_SECURE_STORAGE_TEST')) {
         final store = const CredentialStore();
         final identity = DateTime.now().microsecondsSinceEpoch
