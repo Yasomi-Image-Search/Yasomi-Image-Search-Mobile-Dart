@@ -77,6 +77,10 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Your collections'), findsOneWidget);
       await capture(screenshot, 'collections');
+      if (Platform.isAndroid &&
+          const bool.fromEnvironment('YASOMI_CAPTURE_SCREENSHOTS')) {
+        await Future<void>.delayed(const Duration(seconds: 8));
+      }
     },
   );
 }
