@@ -35,6 +35,22 @@ android {
     }
 }
 
+// Match every packaged JNI dependency to the requested Flutter targets. Flutter's
+// default ABI filter includes all supported ABIs even for a single-target build.
+androidComponents {
+    finalizeDsl { configuration ->
+        if (project.findProperty("split-per-abi")?.toString() != "true") {
+            val targets = project.findProperty("target-platform")?.toString()
+            if (targets != null) {
+                val abiNames = mapOf("android-arm" to "armeabi-v7a", "android-arm64" to "arm64-v8a", "android-x64" to "x86_64")
+                val requested = targets.split(",").map { abiNames[it] ?: error("Unsupported Android target: $it") }
+                configuration.defaultConfig.ndk.abiFilters.clear()
+                configuration.defaultConfig.ndk.abiFilters.addAll(requested)
+            }
+        }
+    }
+}
+
 kotlin {
     compilerOptions {
         jvmTarget = org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17
