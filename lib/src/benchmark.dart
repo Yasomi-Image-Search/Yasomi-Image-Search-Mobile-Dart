@@ -1,0 +1,111 @@
+part of 'app.dart';
+
+/// Explicit opt-in instrumentation, using the same native engine, widgets and
+/// persistence/download controllers as the application. Normal launches skip it.
+extension _NativeWorkflowBenchmark on _YasomiAppState {
+  Future<void> _benchmarkFrame(Directory root, String name) async {
+    await Future<void>.delayed(const Duration(milliseconds: 350));
+    await WidgetsBinding.instance.endOfFrame;
+    final boundary = _capture.currentContext!.findRenderObject()! as RenderRepaintBoundary;
+    final image = await boundary.toImage(pixelRatio: 1);
+    try {
+      final bytes = await image.toByteData(format: ui.ImageByteFormat.png);
+      final directory = Directory('${root.path}/screenshots');
+      await directory.create(recursive: true);
+      await File('${directory.path}/${Platform.operatingSystem}-$name.png').writeAsBytes(bytes!.buffer.asUint8List());
+    } finally { image.dispose(); }
+  }
+
+  Future<void> _runBenchmark() async {
+    final output = File(widget.benchmarkOutput!).absolute;
+    final metrics = <String, dynamic>{
+      'workload': 'Openverse moon, safeOnly=true, 20 results, thumbnail, viewer, favorite, collection, permitted download, backup/restore, local history',
+      'controller_workflow': true,
+      'engine_initialize_ms': widget.engineInitializeMs,
+      'gpu_memory': 'unavailable',
+      'memory_caveat': 'Process RSS includes runtime/native libraries. Codec caches are not a hard memory cap.',
+      'capture_settle_ms_per_frame': 350,
+    };
+    Directory? temporary;
+    var status = 0;
+    try {
+      await output.parent.create(recursive: true);
+      final ready = Stopwatch()..start();
+      while (prefs == null && storageError == null && ready.elapsed < const Duration(seconds: 10)) {
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+      }
+      if (prefs == null) throw StateError('Isolated real preferences unavailable');
+      final engine = NativeEngine();
+      await engine.providers();
+      await _benchmarkFrame(output.parent, 'home');
+      final query = Stopwatch()..start();
+      final response = await engine.search('moon', 'openverse', 1);
+      metrics['search_first_response_ms'] = query.elapsedMilliseconds;
+      if ((response['errors'] as List).isNotEmpty) throw StateError('Live Openverse query failed');
+      final results = (response['results'] as List).cast<Json>().take(20).toList();
+      if (results.length != 20) throw StateError('Expected 20 actual results');
+      final groups = await engine.present(results, 'moon', 'balanced', ['openverse']);
+      final rows = groups.map((group) => <String, dynamic>{
+        ...(group['representative'] as Json), '_sources': group['sources'],
+      }).toList();
+      final first = results.firstWhere((item) => publicHttps(item['preview_url'] as String?) != null);
+      final thumbnail = await engine.mediaBytes(first['preview_url'] as String, provider: first['provider'] as String);
+      metrics.addAll({'results': results.length, 'search_first_thumbnail_ms': query.elapsedMilliseconds, 'thumbnail_bytes': thumbnail.length});
+      unawaited(_navigator.currentState!.push<void>(MaterialPageRoute(builder: (_) => Scaffold(
+        appBar: AppBar(title: const Text('Openverse · moon · live workflow')),
+        body: MediaGrid(items: rows, favorite: favorite, saved: favorites.keys.toSet(), cardWidth: cardWidth),
+      ))));
+      await _benchmarkFrame(output.parent, 'search');
+      unawaited(_navigator.currentState!.push<void>(MaterialPageRoute(builder: (_) => MediaViewer(item: first, gallery: results))));
+      await _benchmarkFrame(output.parent, 'viewer');
+      _navigator.currentState!.pop();
+      favorite(first);
+      final identity = '${first['provider']}:${first['id']}';
+      setState(() { collections['Live benchmark'] = {identity}; collectionCovers['Live benchmark'] = identity; privateSearch = false; });
+      recordQuery('moon');
+      await save();
+      await prefs!.reload();
+      if (prefs!.getStringList('favorites')?.isEmpty != false || prefs!.getStringList('queryHistory')?.contains('moon') != true) {
+        throw StateError('Real preference persistence failed');
+      }
+      temporary = await output.parent.createTemp('yasomi-benchmark-data-');
+      downloadDirectory = temporary.path;
+      final downloadable = results.firstWhere((item) => item['download_allowed'] == true);
+      final downloadWatch = Stopwatch()..start();
+      await queueDownload(downloadable, engine);
+      while (downloads.first['status'] == 'Queued' || downloads.first['status'] == 'Downloading') {
+        if (downloadWatch.elapsed > const Duration(seconds: 35)) {
+          await cancelJob(downloads.first, engine);
+          throw StateError('Permitted download exceeded workflow timeout');
+        }
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+      }
+      if (downloads.first['status'] != 'Complete') throw StateError('Permitted download failed');
+      final downloaded = File(downloads.first['path'] as String);
+      if (!await downloaded.exists() || await downloaded.length() == 0) throw StateError('Downloaded file missing');
+      metrics.addAll({'download_ms': downloadWatch.elapsedMilliseconds, 'download_bytes': await downloaded.length()});
+      final backup = await exportLibrary(destination: temporary);
+      setState(() { favorites.clear(); collections.clear(); collectionCovers.clear(); });
+      await importLibrary(backup, engine: engine);
+      if (!favorites.containsKey(identity) || collections['Live benchmark']?.contains(identity) != true || collectionCovers['Live benchmark'] != identity) {
+        throw StateError('Real backup restoration failed');
+      }
+      metrics.addAll({'favorite_persisted': true, 'collection_restored': true, 'cover_restored': true, 'history_persisted': true,
+        'private_history_excluded_from_backup': !(jsonDecode(await File(backup).readAsString()) as Json).containsKey('queryHistory'),
+        'current_rss_bytes': ProcessInfo.currentRss, 'max_rss_bytes': ProcessInfo.maxRss, 'success': true});
+    } catch (error) {
+      status = 1;
+      metrics.addAll({'success': false, 'error': error.toString()});
+    } finally {
+      if (widget.exitAfterBenchmark && prefs != null) {
+        for (final key in prefs!.getKeys().toList()) { await prefs!.remove(key); }
+      }
+      if (temporary != null && temporary.absolute.path.startsWith('${output.parent.absolute.path}${Platform.pathSeparator}')) {
+        await temporary.delete(recursive: true);
+      }
+      await output.writeAsString(const JsonEncoder.withIndent('  ').convert(metrics), flush: true);
+      widget.onBenchmarkComplete?.call(metrics);
+      if (widget.exitAfterBenchmark) exit(status);
+    }
+  }
+}

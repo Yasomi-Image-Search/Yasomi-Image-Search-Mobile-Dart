@@ -1,9 +1,11 @@
 import 'dart:convert';
 import 'dart:async';
 import 'dart:io';
+import 'dart:ui' as ui;
 
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -15,14 +17,25 @@ import 'media.dart';
 import 'branding.dart';
 import 'accounts.dart';
 import 'preferences.dart';
+import 'filters.dart';
+import 'result_window.dart';
+
+part 'benchmark.dart';
 
 class YasomiApp extends StatefulWidget {
-  const YasomiApp({super.key});
+  const YasomiApp({super.key, this.benchmarkOutput, this.engineInitializeMs = 0,
+    this.exitAfterBenchmark = true, this.onBenchmarkComplete});
+  final String? benchmarkOutput;
+  final int engineInitializeMs;
+  final bool exitAfterBenchmark;
+  final void Function(Json)? onBenchmarkComplete;
   @override
   State<YasomiApp> createState() => _YasomiAppState();
 }
 
 class _YasomiAppState extends State<YasomiApp> {
+  final _navigator = GlobalKey<NavigatorState>();
+  final _capture = GlobalKey();
   bool performance = false;
   bool safeOnly = true;
   bool reducedMotion = false;
@@ -49,6 +62,9 @@ class _YasomiAppState extends State<YasomiApp> {
   void initState() {
     super.initState();
     load();
+    if (widget.benchmarkOutput != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => unawaited(_runBenchmark()));
+    }
   }
 
   Future<void> load() async {
@@ -532,6 +548,7 @@ class _YasomiAppState extends State<YasomiApp> {
 
   @override
   Widget build(BuildContext context) => MaterialApp(
+    navigatorKey: _navigator,
     title: 'Yasomi Image Search',
     debugShowCheckedModeBanner: false,
     theme: ThemeData(
@@ -561,7 +578,7 @@ class _YasomiAppState extends State<YasomiApp> {
         border: OutlineInputBorder(borderRadius: BorderRadius.circular(18)),
       ),
     ),
-    builder: (context, child) => MediaQuery(
+    builder: (context, child) => RepaintBoundary(key: _capture, child: MediaQuery(
       data: MediaQuery.of(context).copyWith(
         disableAnimations:
             performance ||
@@ -569,7 +586,7 @@ class _YasomiAppState extends State<YasomiApp> {
             MediaQuery.of(context).disableAnimations,
       ),
       child: child!,
-    ),
+    )),
     home: _Home(state: this),
   );
 }
@@ -1373,8 +1390,11 @@ class _SearchPageState extends ConsumerState<_SearchPage> {
   final List<Json> items = [];
   final List<Json> rendered = [];
   String ordering = 'balanced';
+  Json filters = {};
   String presentation = 'masonry';
   int presentationGeneration = 0;
+  int fetchedRecords = 0;
+  int releasedRecords = 0;
   final Map<String, String> errors = {};
   final Map<String, int> next = {};
   late Set<String> selected;
@@ -1390,6 +1410,7 @@ class _SearchPageState extends ConsumerState<_SearchPage> {
         query.text.trim(),
         ordering,
         widget.state.providerOrder,
+        filters: filters,
       );
       if (!mounted ||
           generation != searchGeneration ||
@@ -1441,6 +1462,7 @@ class _SearchPageState extends ConsumerState<_SearchPage> {
     cancelRequests();
     final id = ++generation;
     final text = query.text.trim();
+    final requested = Set<String>.of(selected);
     if (!more && retry == null) widget.state.recordQuery(text);
     setState(() {
       loading = true;
@@ -1449,6 +1471,8 @@ class _SearchPageState extends ConsumerState<_SearchPage> {
         rendered.clear();
         errors.clear();
         next.clear();
+        fetchedRecords = 0;
+        releasedRecords = 0;
       }
     });
     final queue = (retry == null ? selected.toList() : [retry])
@@ -1471,22 +1495,18 @@ class _SearchPageState extends ConsumerState<_SearchPage> {
           if (!mounted || id != generation) return;
           setState(() {
             errors.remove(provider);
-            final seen = items
-                .map((i) => '${i['provider']}:${i['id']}')
-                .toSet();
-            for (final item in (response['results'] as List).cast<Json>()) {
-              if (items.length >= 600) break;
-              if (seen.add('${item['provider']}:${item['id']}')) {
-                items.add(item);
-              }
-            }
+            final incoming = (response['results'] as List).cast<Json>();
+            fetchedRecords += incoming.length;
+            final distinct = {...items.map((item) => '${item['provider']}:${item['id']}'), ...incoming.map((item) => '${item['provider']}:${item['id']}')}.length;
+            final window = resultWindow(items, incoming, requested);
+            releasedRecords += distinct - window.length;
+            items..clear()..addAll(window);
             for (final error in (response['errors'] as List).cast<Json>()) {
               errors[error['provider'] as String] = error['message'] as String;
             }
             next.remove(provider);
             final page = (response['next_pages'] as Json)[provider];
-            if (page is int && items.length < 600) next[provider] = page;
-            if (items.length >= 600) next.clear();
+            if (page is int) next[provider] = page;
           });
           await refreshPresentation(id);
         } catch (e) {
@@ -1581,6 +1601,16 @@ class _SearchPageState extends ConsumerState<_SearchPage> {
             child: Wrap(
               spacing: 16,
               children: [
+                OutlinedButton.icon(
+                  icon: const Icon(Icons.filter_list),
+                  label: Text(filters.isEmpty ? 'Local filters' : 'Local filters (${filters.length})'),
+                  onPressed: () async {
+                    final updated = await showDialog<Json>(context: context, builder: (_) => LocalFiltersDialog(initial: filters));
+                    if (updated == null || !mounted) return;
+                    setState(() { filters = updated; errors.remove('presentation'); });
+                    await refreshPresentation(generation);
+                  },
+                ),
                 DropdownButton<String>(
                   value: ordering,
                   items: const [
@@ -1596,6 +1626,7 @@ class _SearchPageState extends ConsumerState<_SearchPage> {
                       value: 'provider_order',
                       child: Text('Provider order'),
                     ),
+                    DropdownMenuItem(value: 'newest_reported_date', child: Text('Newest reported date')),
                   ],
                   onChanged: (v) {
                     if (v != null) {
@@ -1705,7 +1736,7 @@ class _SearchPageState extends ConsumerState<_SearchPage> {
                       }
                       return false;
                     },
-                    child: MediaGrid(
+                    child: rendered.isEmpty ? Center(child: Text(loading ? 'Organizing fetched results…' : 'No fetched results match the local filters. Load more to continue fetching.')) : MediaGrid(
                       items: rendered,
                       cardWidth: widget.state.cardWidth,
                       presentation: presentation,
@@ -1731,11 +1762,11 @@ class _SearchPageState extends ConsumerState<_SearchPage> {
               child: const Text('Load more'),
             ),
           ),
-        if (items.length >= 600)
-          const Padding(
-            padding: EdgeInsets.all(8),
+        if (releasedRecords > 0)
+          Padding(
+            padding: const EdgeInsets.all(8),
             child: Text(
-              'Showing 600 results. Refine your search to explore more.',
+              '$releasedRecords records released from the fair 600-record / 4 MiB metadata window. Provider paging continues.',
             ),
           ),
       ],
@@ -1873,7 +1904,7 @@ class MediaGrid extends StatelessWidget {
                       MaterialPageRoute<void>(
                         builder: (_) => MediaViewer(
                           item: item,
-                          gallery: items,
+                          gallery: List<Json>.unmodifiable(items),
                           collection: collection,
                           download: download,
                         ),
