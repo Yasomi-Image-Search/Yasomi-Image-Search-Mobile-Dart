@@ -18,23 +18,59 @@ void main() {
   testWidgets(
     'native engine loads and returns the registered provider catalog',
     (tester) async {
-      SharedPreferences.setPrefix('yasomi_ci_native_${DateTime.now().microsecondsSinceEpoch}.');
+      SharedPreferences.setPrefix(
+        'yasomi_ci_native_${DateTime.now().microsecondsSinceEpoch}.',
+      );
       await NativeEngine.initialize();
       final providers = await NativeEngine().providers();
       expect(providers.length, greaterThanOrEqualTo(30));
       expect(providers.any((p) => p['id'] == 'pinterest'), true);
       Json media(String provider, String id, int? width) => {
-        'id': id, 'provider': provider, 'title': 'Native filter fixture', 'source_url': 'https://www.artic.edu/artworks/$id',
-        'description': null, 'author': 'Reported creator', 'author_url': null, 'preview_url': null,
-        'original_url': 'https://images.example.org/shared.jpg', 'width': width, 'height': width == null ? null : 800,
-        'format': 'jpg', 'media_type': 'image', 'file_size': null, 'tags': [], 'rating': 'safe',
-        'published_at': null, 'license': 'CC0', 'attribution': 'Preserve every source', 'download_allowed': false, 'metadata': {},
+        'id': id,
+        'provider': provider,
+        'title': 'Native filter fixture',
+        'source_url': 'https://www.artic.edu/artworks/$id',
+        'description': null,
+        'author': 'Reported creator',
+        'author_url': null,
+        'preview_url': null,
+        'original_url': 'https://images.example.org/shared.jpg',
+        'width': width,
+        'height': width == null ? null : 800,
+        'format': 'jpg',
+        'media_type': 'image',
+        'file_size': null,
+        'tags': [],
+        'rating': 'safe',
+        'published_at': null,
+        'license': 'CC0',
+        'attribution': 'Preserve every source',
+        'download_allowed': false,
+        'metadata': {},
       };
-      final nativeFiltered = await NativeEngine().present([media('artic', '1', 1200), media('wikimedia', '2', null)], '', 'newest_reported_date', [], filters: {'min_width': 1000});
+      final nativeFiltered = await NativeEngine().present(
+        [media('artic', '1', 1200), media('wikimedia', '2', null)],
+        '',
+        'newest_reported_date',
+        [],
+        filters: {'min_width': 1000},
+      );
       expect(nativeFiltered.length, 1);
       expect((nativeFiltered.single['sources'] as List).length, 2);
-      expect((nativeFiltered.single['representative'] as Json)['provider'], 'artic');
-      expect(await NativeEngine().present([media('artic', '1', 1200)], '', 'balanced', [], filters: {'published_from': '2024-01-01'}), isEmpty);
+      expect(
+        (nativeFiltered.single['representative'] as Json)['provider'],
+        'artic',
+      );
+      expect(
+        await NativeEngine().present(
+          [media('artic', '1', 1200)],
+          '',
+          'balanced',
+          [],
+          filters: {'published_from': '2024-01-01'},
+        ),
+        isEmpty,
+      );
       expect(providers.where((p) => p['search'] == true).length, 11);
       expect(
         providers.any((p) => p['id'] == 'lemmy' && p['search'] == true),
@@ -90,7 +126,10 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Your collections'), findsOneWidget);
       await capture(screenshot, 'collections');
-      if (Platform.isAndroid && const bool.fromEnvironment('YASOMI_CAPTURE_SCREENSHOTS')) { await Future<void>.delayed(const Duration(seconds: 8)); }
+      if (Platform.isAndroid &&
+          const bool.fromEnvironment('YASOMI_CAPTURE_SCREENSHOTS')) {
+        await Future<void>.delayed(const Duration(seconds: 8));
+      }
     },
   );
 }

@@ -23,8 +23,13 @@ import 'result_window.dart';
 part 'benchmark.dart';
 
 class YasomiApp extends StatefulWidget {
-  const YasomiApp({super.key, this.benchmarkOutput, this.engineInitializeMs = 0,
-    this.exitAfterBenchmark = true, this.onBenchmarkComplete});
+  const YasomiApp({
+    super.key,
+    this.benchmarkOutput,
+    this.engineInitializeMs = 0,
+    this.exitAfterBenchmark = true,
+    this.onBenchmarkComplete,
+  });
   final String? benchmarkOutput;
   final int engineInitializeMs;
   final bool exitAfterBenchmark;
@@ -36,6 +41,7 @@ class YasomiApp extends StatefulWidget {
 class _YasomiAppState extends State<YasomiApp> {
   final _navigator = GlobalKey<NavigatorState>();
   final _capture = GlobalKey();
+  void _updateBenchmarkState(VoidCallback change) => setState(change);
   bool performance = false;
   bool safeOnly = true;
   bool reducedMotion = false;
@@ -63,7 +69,9 @@ class _YasomiAppState extends State<YasomiApp> {
     super.initState();
     load();
     if (widget.benchmarkOutput != null) {
-      WidgetsBinding.instance.addPostFrameCallback((_) => unawaited(_runBenchmark()));
+      WidgetsBinding.instance.addPostFrameCallback(
+        (_) => unawaited(_runBenchmark()),
+      );
     }
   }
 
@@ -578,15 +586,18 @@ class _YasomiAppState extends State<YasomiApp> {
         border: OutlineInputBorder(borderRadius: BorderRadius.circular(18)),
       ),
     ),
-    builder: (context, child) => RepaintBoundary(key: _capture, child: MediaQuery(
-      data: MediaQuery.of(context).copyWith(
-        disableAnimations:
-            performance ||
-            reducedMotion ||
-            MediaQuery.of(context).disableAnimations,
+    builder: (context, child) => RepaintBoundary(
+      key: _capture,
+      child: MediaQuery(
+        data: MediaQuery.of(context).copyWith(
+          disableAnimations:
+              performance ||
+              reducedMotion ||
+              MediaQuery.of(context).disableAnimations,
+        ),
+        child: child!,
       ),
-      child: child!,
-    )),
+    ),
     home: _Home(state: this),
   );
 }
@@ -1497,10 +1508,15 @@ class _SearchPageState extends ConsumerState<_SearchPage> {
             errors.remove(provider);
             final incoming = (response['results'] as List).cast<Json>();
             fetchedRecords += incoming.length;
-            final distinct = {...items.map((item) => '${item['provider']}:${item['id']}'), ...incoming.map((item) => '${item['provider']}:${item['id']}')}.length;
+            final distinct = {
+              ...items.map((item) => '${item['provider']}:${item['id']}'),
+              ...incoming.map((item) => '${item['provider']}:${item['id']}'),
+            }.length;
             final window = resultWindow(items, incoming, requested);
             releasedRecords += distinct - window.length;
-            items..clear()..addAll(window);
+            items
+              ..clear()
+              ..addAll(window);
             for (final error in (response['errors'] as List).cast<Json>()) {
               errors[error['provider'] as String] = error['message'] as String;
             }
@@ -1603,11 +1619,21 @@ class _SearchPageState extends ConsumerState<_SearchPage> {
               children: [
                 OutlinedButton.icon(
                   icon: const Icon(Icons.filter_list),
-                  label: Text(filters.isEmpty ? 'Local filters' : 'Local filters (${filters.length})'),
+                  label: Text(
+                    filters.isEmpty
+                        ? 'Local filters'
+                        : 'Local filters (${filters.length})',
+                  ),
                   onPressed: () async {
-                    final updated = await showDialog<Json>(context: context, builder: (_) => LocalFiltersDialog(initial: filters));
+                    final updated = await showDialog<Json>(
+                      context: context,
+                      builder: (_) => LocalFiltersDialog(initial: filters),
+                    );
                     if (updated == null || !mounted) return;
-                    setState(() { filters = updated; errors.remove('presentation'); });
+                    setState(() {
+                      filters = updated;
+                      errors.remove('presentation');
+                    });
                     await refreshPresentation(generation);
                   },
                 ),
@@ -1626,7 +1652,10 @@ class _SearchPageState extends ConsumerState<_SearchPage> {
                       value: 'provider_order',
                       child: Text('Provider order'),
                     ),
-                    DropdownMenuItem(value: 'newest_reported_date', child: Text('Newest reported date')),
+                    DropdownMenuItem(
+                      value: 'newest_reported_date',
+                      child: Text('Newest reported date'),
+                    ),
                   ],
                   onChanged: (v) {
                     if (v != null) {
@@ -1736,22 +1765,28 @@ class _SearchPageState extends ConsumerState<_SearchPage> {
                       }
                       return false;
                     },
-                    child: rendered.isEmpty ? Center(child: Text(loading ? 'Organizing fetched results…' : 'No fetched results match the local filters. Load more to continue fetching.')) : MediaGrid(
-                      items: rendered,
-                      cardWidth: widget.state.cardWidth,
-                      presentation: presentation,
-                      favorite: (item) {
-                        widget.state.favorite(item);
-                        setState(() {});
-                      },
-                      saved: widget.state.favorites.keys.toSet(),
-                      collection: (item) =>
-                          widget.state.addToCollection(context, item),
-                      download: (item) => widget.state.queueDownload(
-                        item,
-                        ref.read(engineProvider),
-                      ),
-                    ),
+                    child: rendered.isEmpty
+                        ? Center(
+                            child: Text(
+                              loading ? 'Organizing fetched results…' : 'No fetched results match the local filters. Load more to continue fetching.',
+                            ),
+                          )
+                        : MediaGrid(
+                            items: rendered,
+                            cardWidth: widget.state.cardWidth,
+                            presentation: presentation,
+                            favorite: (item) {
+                              widget.state.favorite(item);
+                              setState(() {});
+                            },
+                            saved: widget.state.favorites.keys.toSet(),
+                            collection: (item) =>
+                                widget.state.addToCollection(context, item),
+                            download: (item) => widget.state.queueDownload(
+                              item,
+                              ref.read(engineProvider),
+                            ),
+                          ),
                   ),
           ),
         if (next.isNotEmpty)

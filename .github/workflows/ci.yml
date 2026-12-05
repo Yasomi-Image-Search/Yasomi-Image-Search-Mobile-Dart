@@ -93,7 +93,7 @@ jobs:
         with:
           name: android-native-verification
           path: |
-            client/docs/screenshots/
+            client/docs/ci-screenshots/
             client/docs/benchmarks/
             client/docs/emulator.log
             client/docs/format.patch

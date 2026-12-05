@@ -125,17 +125,28 @@ Json? publicLibraryRecord(Json item) {
 Json publicRecordMetadata(dynamic value) {
   if (value is! Map) return {};
   final kept = <String, dynamic>{};
-  for (final name in ['artwork_date', 'creation_date', 'publisher_center', 'posted_by']) {
+  for (final name in [
+    'artwork_date',
+    'creation_date',
+    'publisher_center',
+    'posted_by',
+  ]) {
     final text = value[name];
     if (text is String && text.length <= 4096) kept[name] = text;
   }
   for (final name in ['license_url', 'artist_source_url', 'poster_url']) {
     final url = value[name];
-    if (url is String && url.length <= 4096 && publicHttps(url) != null) kept[name] = url;
+    if (url is String && url.length <= 4096 && publicHttps(url) != null) {
+      kept[name] = url;
+    }
   }
   final images = value['additional_images'];
   if (images is List) {
-    kept['additional_images'] = images.whereType<String>().where((url) => url.length <= 4096 && publicHttps(url) != null).take(16).toList();
+    kept['additional_images'] = images
+        .whereType<String>()
+        .where((url) => url.length <= 4096 && publicHttps(url) != null)
+        .take(16)
+        .toList();
   }
   return kept;
 }

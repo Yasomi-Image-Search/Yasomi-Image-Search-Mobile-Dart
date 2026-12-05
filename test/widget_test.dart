@@ -19,15 +19,16 @@ class FakeEngine extends Engine {
   }) async {
     presentations.add(Map<String, dynamic>.of(filters));
     return results
-      .map(
-        (m) => <String, dynamic>{
-          'representative': m,
-          'sources': [m],
-          'visually_similar': false,
-        },
-      )
-      .toList();
+        .map(
+          (m) => <String, dynamic>{
+            'representative': m,
+            'sources': [m],
+            'visually_similar': false,
+          },
+        )
+        .toList();
   }
+
   final presentations = <Json>[];
   final calls = <String>[];
   final cancelled = <String>[];
@@ -391,23 +392,35 @@ void main() {
     expect(prefs.getStringList('queryHistory'), ['moon']);
     expect(prefs.getStringList('favorites'), hasLength(1));
   });
-  testWidgets('local filter controls reach presentation without a new provider query', (tester) async {
-    final engine = FakeEngine();
-    await tester.pumpWidget(ProviderScope(overrides: [engineProvider.overrideWithValue(engine)], child: const YasomiApp()));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('NASA'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Local filters'));
-    await tester.pumpAndSettle();
-    final field = find.widgetWithText(TextField, 'Minimum width in pixels');
-    await tester.scrollUntilVisible(field, 200, scrollable: find.byType(Scrollable).last);
-    await tester.ensureVisible(field);
-    await tester.pumpAndSettle();
-    await tester.enterText(field, '1024');
-    await tester.tap(find.text('Apply'));
-    await tester.pumpAndSettle();
-    expect(engine.presentations.last['min_width'], 1024);
-    expect(engine.calls, isEmpty);
-    expect(find.text('Local filters (1)'), findsOneWidget);
-  });
+  testWidgets(
+    'local filter controls reach presentation without a new provider query',
+    (tester) async {
+      final engine = FakeEngine();
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [engineProvider.overrideWithValue(engine)],
+          child: const YasomiApp(),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('NASA'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Local filters'));
+      await tester.pumpAndSettle();
+      final field = find.widgetWithText(TextField, 'Minimum width in pixels');
+      await tester.scrollUntilVisible(
+        field,
+        200,
+        scrollable: find.byType(Scrollable).last,
+      );
+      await tester.ensureVisible(field);
+      await tester.pumpAndSettle();
+      await tester.enterText(field, '1024');
+      await tester.tap(find.text('Apply'));
+      await tester.pumpAndSettle();
+      expect(engine.presentations.last['min_width'], 1024);
+      expect(engine.calls, isEmpty);
+      expect(find.text('Local filters (1)'), findsOneWidget);
+    },
+  );
 }

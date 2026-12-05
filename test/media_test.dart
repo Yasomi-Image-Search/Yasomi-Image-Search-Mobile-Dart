@@ -43,17 +43,32 @@ class PendingMediaEngine extends Engine {
 }
 
 void main() {
-  test('backup whitelist keeps reported public provenance and removes secrets', () {
-    final metadata = publicRecordMetadata({'artwork_date': '19th century', 'creation_date': '1969-07-20', 'publisher_center': 'NASA JSC',
-      'license_url': 'https://creativecommons.org/publicdomain/zero/1.0/', 'artist_source_url': 'javascript:alert(1)',
-      'additional_images': ['https://images.example.org/1.jpg', 'http://127.0.0.1/private'], 'access_token': 'private-secret', 'session': {'refresh_token': 'private'}});
-    expect(metadata['artwork_date'], '19th century');
-    expect(metadata['publisher_center'], 'NASA JSC');
-    expect(metadata['additional_images'], ['https://images.example.org/1.jpg']);
-    expect(metadata.containsKey('artist_source_url'), false);
-    expect(metadata.containsKey('access_token'), false);
-    expect(metadata.containsKey('session'), false);
-  });
+  test(
+    'backup whitelist keeps reported public provenance and removes secrets',
+    () {
+      final metadata = publicRecordMetadata({
+        'artwork_date': '19th century',
+        'creation_date': '1969-07-20',
+        'publisher_center': 'NASA JSC',
+        'license_url': 'https://creativecommons.org/publicdomain/zero/1.0/',
+        'artist_source_url': 'javascript:alert(1)',
+        'additional_images': [
+          'https://images.example.org/1.jpg',
+          'http://127.0.0.1/private',
+        ],
+        'access_token': 'private-secret',
+        'session': {'refresh_token': 'private'},
+      });
+      expect(metadata['artwork_date'], '19th century');
+      expect(metadata['publisher_center'], 'NASA JSC');
+      expect(metadata['additional_images'], [
+        'https://images.example.org/1.jpg',
+      ]);
+      expect(metadata.containsKey('artist_source_url'), false);
+      expect(metadata.containsKey('access_token'), false);
+      expect(metadata.containsKey('session'), false);
+    },
+  );
   testWidgets('grid sizing visibly changes card width', (tester) async {
     tester.view.physicalSize = const Size(800, 600);
     tester.view.devicePixelRatio = 1;
