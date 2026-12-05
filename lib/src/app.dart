@@ -14,6 +14,7 @@ import 'engine.dart';
 import 'media.dart';
 import 'branding.dart';
 import 'accounts.dart';
+import 'preferences.dart';
 
 class YasomiApp extends StatefulWidget {
   const YasomiApp({super.key});
@@ -29,6 +30,10 @@ class _YasomiAppState extends State<YasomiApp> {
   Color accent = const Color(0xFFA78BFA);
   int cacheMiB = 32;
   int cacheTTL = 300;
+  bool privateSearch = true;
+  int cardWidth = 260;
+  final List<String> queryHistory = [];
+  final Map<String, String> collectionCovers = {};
   final Set<String> hidden = {};
   final Map<String, Set<String>> collections = {};
   final List<String> providerOrder = [];
@@ -81,6 +86,18 @@ class _YasomiAppState extends State<YasomiApp> {
           )) {
         throw const FormatException('Invalid download history');
       }
+      final savedCovers =
+          jsonDecode(loaded.getString('collectionCovers') ?? '{}') as Json;
+      if (savedCovers.length > 500 ||
+          savedCovers.entries.any(
+            (e) =>
+                e.key.isEmpty ||
+                e.key.length > 120 ||
+                e.value is! String ||
+                (e.value as String).length > 321,
+          )) {
+        throw const FormatException('Invalid collection covers');
+      }
       if (!mounted) return;
       setState(() {
         prefs = loaded;
@@ -91,6 +108,14 @@ class _YasomiAppState extends State<YasomiApp> {
         accent = Color(loaded.getInt('accent') ?? 0xFFA78BFA);
         cacheMiB = (loaded.getInt('cacheMiB') ?? 32).clamp(0, 512);
         cacheTTL = (loaded.getInt('cacheTTL') ?? 300).clamp(0, 86400);
+        privateSearch = loaded.getBool('privateSearch') ?? true;
+        cardWidth = (loaded.getInt('cardWidth') ?? 260).clamp(160, 480);
+        queryHistory.addAll(
+          (loaded.getStringList('queryHistory') ?? [])
+              .where((q) => q.isNotEmpty && q.length <= 256)
+              .take(100),
+        );
+        collectionCovers.addAll(savedCovers.cast<String, String>());
         hidden.addAll(loaded.getStringList('hidden') ?? []);
         providerOrder.addAll(loaded.getStringList('providerOrder') ?? []);
         blockedTags.addAll(loaded.getStringList('blockedTags') ?? []);
@@ -129,6 +154,10 @@ class _YasomiAppState extends State<YasomiApp> {
       await prefs?.setInt('accent', accent.toARGB32());
       await prefs?.setInt('cacheMiB', cacheMiB);
       await prefs?.setInt('cacheTTL', cacheTTL);
+      await prefs?.setBool('privateSearch', privateSearch);
+      await prefs?.setInt('cardWidth', cardWidth);
+      await prefs?.setStringList('queryHistory', queryHistory);
+      await prefs?.setString('collectionCovers', jsonEncode(collectionCovers));
       await prefs?.setStringList('hidden', hidden.toList());
       await prefs?.setStringList('providerOrder', providerOrder);
       await prefs?.setStringList('blockedTags', blockedTags);
@@ -352,8 +381,74 @@ class _YasomiAppState extends State<YasomiApp> {
     await save();
   }
 
-  Future<void> exportLibrary() async {
+  Json get publicPreferences => {
+    'performance': performance,
+    'safeOnly': safeOnly,
+    'reducedMotion': reducedMotion,
+    'lightTheme': lightTheme,
+    'privateSearch': privateSearch,
+    'accent': accent.toARGB32(),
+    'hidden': hidden.toList(),
+    'pinned': pinned.toList(),
+    'providerOrder': providerOrder,
+    'blockedTags': blockedTags,
+    'cacheMiB': cacheMiB,
+    'cacheTTL': cacheTTL,
+    'cardWidth': cardWidth,
+  };
+
+  void restorePreferences(Json input) {
+    final p = validatedPreferences(input);
+    performance = p['performance'] as bool;
+    safeOnly = p['safeOnly'] as bool;
+    reducedMotion = p['reducedMotion'] as bool;
+    lightTheme = p['lightTheme'] as bool;
+    privateSearch = p['privateSearch'] as bool;
+    accent = Color(p['accent'] as int);
+    cacheMiB = p['cacheMiB'] as int;
+    cacheTTL = p['cacheTTL'] as int;
+    cardWidth = p['cardWidth'] as int;
+    hidden
+      ..clear()
+      ..addAll((p['hidden'] as List).cast<String>());
+    pinned
+      ..clear()
+      ..addAll((p['pinned'] as List).cast<String>());
+    providerOrder
+      ..clear()
+      ..addAll((p['providerOrder'] as List).cast<String>());
+    blockedTags
+      ..clear()
+      ..addAll((p['blockedTags'] as List).cast<String>());
+  }
+
+  void recordQuery(String text) {
+    if (privateSearch || text.isEmpty || text.length > 256) return;
+    queryHistory.remove(text);
+    queryHistory.insert(0, text);
+    if (queryHistory.length > 100) {
+      queryHistory.removeRange(100, queryHistory.length);
+    }
+    unawaited(save());
+  }
+
+  Future<String> exportPreferences() async {
     final root = await getApplicationDocumentsDirectory();
+    final file = File(
+      '${root.path}${Platform.pathSeparator}yasomi-preferences-${DateTime.now().millisecondsSinceEpoch}.json',
+    );
+    await file.writeAsString(
+      jsonEncode({'version': 1, 'preferences': publicPreferences}),
+      flush: true,
+    );
+    if (mounted) {
+      setState(() => storageError = 'Preferences saved: ${file.path}');
+    }
+    return file.path;
+  }
+
+  Future<String> exportLibrary({Directory? destination}) async {
+    final root = destination ?? await getApplicationDocumentsDirectory();
     final file = File(
       '${root.path}${Platform.pathSeparator}yasomi-backup-${DateTime.now().millisecondsSinceEpoch}.json',
     );
@@ -364,23 +459,15 @@ class _YasomiAppState extends State<YasomiApp> {
           .whereType<Json>()
           .toList(),
       'collections': collections.map((k, v) => MapEntry(k, v.toList())),
-      'preferences': {
-        'performance': performance,
-        'safeOnly': safeOnly,
-        'reducedMotion': reducedMotion,
-        'lightTheme': lightTheme,
-        'accent': accent.toARGB32(),
-        'hidden': hidden.toList(),
-        'pinned': pinned.toList(),
-        'providerOrder': providerOrder,
-        'blockedTags': blockedTags,
-      },
+      'preferences': publicPreferences,
+      'collectionCovers': collectionCovers,
     };
     await file.writeAsString(jsonEncode(backup), flush: true);
     if (mounted) setState(() => storageError = 'Backup saved: ${file.path}');
+    return file.path;
   }
 
-  Future<void> importLibrary(String path) async {
+  Future<void> importLibrary(String path, {Engine? engine}) async {
     final file = File(path);
     if (await file.length() > 8 * 1024 * 1024) {
       throw const FormatException('Backup exceeds 8 MiB');
@@ -389,7 +476,7 @@ class _YasomiAppState extends State<YasomiApp> {
     if (backup['version'] != 1) {
       throw const FormatException('Unsupported backup version');
     }
-    final rows = (backup['favorites'] as List).cast<Json>();
+    final rows = ((backup['favorites'] ?? []) as List).cast<Json>();
     if (rows.length > 5000) throw const FormatException('Too many saved items');
     final additions = <String, Json>{};
     for (final m in rows) {
@@ -397,7 +484,15 @@ class _YasomiAppState extends State<YasomiApp> {
         additions['${m['provider']}:${m['id']}'] = publicLibraryRecord(m)!;
       }
     }
-    final groups = (backup['collections'] as Json).map(
+    if (({...favorites.keys, ...additions.keys}).length > 5000) {
+      throw const FormatException('Merged library exceeds 5000 saved items');
+    }
+    final rawGroups = (backup['collections'] ?? <String, dynamic>{}) as Json;
+    if (rawGroups.length > 500 ||
+        ({...collections.keys, ...rawGroups.keys}).length > 500) {
+      throw const FormatException('Merged library exceeds 500 collections');
+    }
+    final groups = rawGroups.map(
       (k, v) => MapEntry(
         k,
         (v as List)
@@ -410,14 +505,29 @@ class _YasomiAppState extends State<YasomiApp> {
     );
     if (!mounted) return;
     setState(() {
+      if (backup['preferences'] is Json) {
+        restorePreferences(backup['preferences'] as Json);
+      }
       favorites.addAll(additions);
       for (final group in groups.entries) {
-        if (group.key.length <= 120) {
+        if (group.key.isNotEmpty && group.key.length <= 120) {
           collections.putIfAbsent(group.key, () => {}).addAll(group.value);
+        }
+      }
+      final covers = backup['collectionCovers'];
+      if (covers is Map) {
+        for (final entry in covers.entries) {
+          if (entry.key is String &&
+              entry.value is String &&
+              collections[entry.key]?.contains(entry.value) == true &&
+              favorites.containsKey(entry.value)) {
+            collectionCovers[entry.key as String] = entry.value as String;
+          }
         }
       }
     });
     await save();
+    await engine?.configureCache(cacheMiB * 1024 * 1024, cacheTTL);
   }
 
   @override
@@ -782,9 +892,9 @@ class _HomeState extends ConsumerState<_Home> {
             },
           ),
           ListTile(
-            title: const Text('Restore library backup'),
+            title: const Text('Restore library or preferences'),
             subtitle: const Text(
-              'Merge permitted favorites and collections from a JSON file',
+              'Merge public favorites/collections and restore validated non-sensitive settings',
             ),
             onTap: () async {
               final path = await widget.state.askText(
@@ -793,7 +903,10 @@ class _HomeState extends ConsumerState<_Home> {
               );
               if (path != null && path.isNotEmpty) {
                 try {
-                  await widget.state.importLibrary(path);
+                  await widget.state.importLibrary(
+                    path,
+                    engine: ref.read(engineProvider),
+                  );
                 } catch (e) {
                   if (mounted) {
                     widget.state.setState(
@@ -804,10 +917,104 @@ class _HomeState extends ConsumerState<_Home> {
               }
             },
           ),
-          const ListTile(
-            title: Text('Private search'),
-            subtitle: Text('Search history is never saved by this client.'),
-            leading: Icon(Icons.shield_outlined),
+          SwitchListTile(
+            title: const Text('Private search'),
+            subtitle: const Text(
+              'Prevent future queries from entering local history',
+            ),
+            value: widget.state.privateSearch,
+            onChanged: (value) {
+              widget.state.setState(() => widget.state.privateSearch = value);
+              widget.state.save();
+            },
+          ),
+          ListTile(
+            title: const Text('Search local history'),
+            subtitle: Text(
+              '${widget.state.queryHistory.length} queries · search and copy to reuse',
+            ),
+            onTap: () async {
+              final query = await showDialog<String>(
+                context: context,
+                builder: (_) =>
+                    SearchHistoryDialog(queries: widget.state.queryHistory),
+              );
+              if (query != null) {
+                await Clipboard.setData(ClipboardData(text: query));
+              }
+            },
+          ),
+          ListTile(
+            title: const Text('Clear local history'),
+            onTap: () {
+              widget.state.setState(widget.state.queryHistory.clear);
+              widget.state.save();
+            },
+          ),
+          ListTile(
+            title: const Text('Image grid size'),
+            subtitle: Slider(
+              min: 160,
+              max: 480,
+              divisions: 16,
+              value: widget.state.cardWidth.toDouble(),
+              label: '${widget.state.cardWidth} px',
+              onChanged: (value) => widget.state.setState(
+                () => widget.state.cardWidth = value.round(),
+              ),
+              onChangeEnd: (_) => widget.state.save(),
+            ),
+          ),
+          ListTile(
+            title: const Text('Export preferences'),
+            subtitle: const Text(
+              'Theme, providers, filters and display settings; excludes history and accounts',
+            ),
+            onTap: () async {
+              try {
+                await widget.state.exportPreferences();
+              } catch (_) {
+                if (mounted) {
+                  widget.state.setState(
+                    () => widget.state.storageError =
+                        'Preferences could not be exported.',
+                  );
+                }
+              }
+            },
+          ),
+          ListTile(
+            title: const Text('Reset preferences'),
+            subtitle: const Text(
+              'Restore defaults while keeping saved media, history and downloads',
+            ),
+            onTap: () async {
+              final reset = await showDialog<bool>(
+                context: context,
+                builder: (context) => AlertDialog(
+                  title: const Text('Reset preferences?'),
+                  actions: [
+                    TextButton(
+                      onPressed: () => Navigator.pop(context, false),
+                      child: const Text('Cancel'),
+                    ),
+                    TextButton(
+                      onPressed: () => Navigator.pop(context, true),
+                      child: const Text('Reset'),
+                    ),
+                  ],
+                ),
+              );
+              if (reset != true || !mounted) return;
+              await ref
+                  .read(engineProvider)
+                  .configureCache(32 * 1024 * 1024, 300);
+              if (!mounted) return;
+              widget.state.setState(
+                () => widget.state.restorePreferences(defaultPreferences),
+              );
+              await widget.state.save();
+            },
           ),
           ListTile(
             title: const Text('Clear local favorites'),
@@ -1099,6 +1306,55 @@ class _HomeState extends ConsumerState<_Home> {
   );
 }
 
+class SearchHistoryDialog extends StatefulWidget {
+  const SearchHistoryDialog({super.key, required this.queries});
+  final List<String> queries;
+  @override
+  State<SearchHistoryDialog> createState() => _SearchHistoryDialogState();
+}
+
+class _SearchHistoryDialogState extends State<SearchHistoryDialog> {
+  String query = '';
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    title: const Text('Local search history'),
+    content: SizedBox(
+      width: 520,
+      height: 360,
+      child: Column(
+        children: [
+          TextField(
+            onChanged: (value) => setState(() => query = value),
+            decoration: const InputDecoration(
+              labelText: 'Filter saved queries',
+            ),
+          ),
+          Expanded(
+            child: ListView(
+              children: widget.queries
+                  .where((q) => q.toLowerCase().contains(query.toLowerCase()))
+                  .map(
+                    (q) => ListTile(
+                      title: Text(q),
+                      trailing: const Icon(Icons.copy),
+                      onTap: () => Navigator.pop(context, q),
+                    ),
+                  )
+                  .toList(),
+            ),
+          ),
+        ],
+      ),
+    ),
+    actions: [
+      TextButton(
+        onPressed: () => Navigator.pop(context),
+        child: const Text('Close'),
+      ),
+    ],
+  );
+}
+
 class _SearchPage extends ConsumerStatefulWidget {
   const _SearchPage({
     required this.providers,
@@ -1185,6 +1441,7 @@ class _SearchPageState extends ConsumerState<_SearchPage> {
     cancelRequests();
     final id = ++generation;
     final text = query.text.trim();
+    if (!more && retry == null) widget.state.recordQuery(text);
     setState(() {
       loading = true;
       if (!more && retry == null) {
@@ -1450,6 +1707,7 @@ class _SearchPageState extends ConsumerState<_SearchPage> {
                     },
                     child: MediaGrid(
                       items: rendered,
+                      cardWidth: widget.state.cardWidth,
                       presentation: presentation,
                       favorite: (item) {
                         widget.state.favorite(item);
@@ -1494,6 +1752,7 @@ class MediaGrid extends StatelessWidget {
     this.collection,
     this.download,
     this.presentation = 'masonry',
+    this.cardWidth = 260,
   });
   final List<Json> items;
   final void Function(Json) favorite;
@@ -1501,6 +1760,7 @@ class MediaGrid extends StatelessWidget {
   final void Function(Json)? collection;
   final void Function(Json)? download;
   final String presentation;
+  final int cardWidth;
   @override
   Widget build(BuildContext context) {
     if (items.isNotEmpty && presentation != 'masonry') {
@@ -1520,6 +1780,7 @@ class MediaGrid extends StatelessWidget {
       }
       Widget grid(List<Json> rows) => MediaGrid(
         items: rows,
+        cardWidth: cardWidth,
         favorite: favorite,
         saved: saved,
         collection: collection,
@@ -1593,10 +1854,9 @@ class MediaGrid extends StatelessWidget {
             builder: (context, constraints) => MasonryGridView.builder(
               padding: const EdgeInsets.all(16),
               gridDelegate: SliverSimpleGridDelegateWithFixedCrossAxisCount(
-                crossAxisCount: (constraints.maxWidth / 260).floor().clamp(
-                  2,
-                  6,
-                ),
+                crossAxisCount: (constraints.maxWidth / cardWidth)
+                    .floor()
+                    .clamp(1, 6),
               ),
               crossAxisSpacing: 12,
               mainAxisSpacing: 12,
@@ -2016,6 +2276,7 @@ class _LibraryItemsPageState extends State<_LibraryItemsPage> {
         Expanded(
           child: MediaGrid(
             items: items,
+            cardWidth: widget.state.cardWidth,
             saved: widget.state.favorites.keys.toSet(),
             favorite: (item) {
               widget.state.favorite(item);
@@ -2088,10 +2349,12 @@ class _CollectionsPageState extends State<_CollectionsPage> {
           ),
         ),
       ...widget.state.collections.entries.map((entry) {
-        final cover = entry.value
-            .map((k) => widget.state.favorites[k])
-            .whereType<Json>()
-            .firstOrNull;
+        final cover =
+            widget.state.favorites[widget.state.collectionCovers[entry.key]] ??
+            entry.value
+                .map((k) => widget.state.favorites[k])
+                .whereType<Json>()
+                .firstOrNull;
         return Card(
           child: ListTile(
             leading: cover?['preview_url'] is String
@@ -2122,6 +2385,53 @@ class _CollectionsPageState extends State<_CollectionsPage> {
             ),
             trailing: PopupMenuButton<String>(
               onSelected: (action) async {
+                if (action == 'cover') {
+                  final candidates = entry.value
+                      .where(widget.state.favorites.containsKey)
+                      .toList();
+                  final chosen = await showDialog<String>(
+                    context: context,
+                    builder: (context) => AlertDialog(
+                      title: const Text('Choose collection cover'),
+                      content: SizedBox(
+                        width: 480,
+                        height: 360,
+                        child: candidates.isEmpty
+                            ? const Text(
+                                'Add a saved image to this collection first.',
+                              )
+                            : ListView.builder(
+                                itemCount: candidates.length,
+                                itemBuilder: (_, index) {
+                                  final key = candidates[index];
+                                  final item = widget.state.favorites[key]!;
+                                  return ListTile(
+                                    title: Text(item['title'] as String),
+                                    subtitle: Text(item['provider'] as String),
+                                    onTap: () => Navigator.pop(context, key),
+                                  );
+                                },
+                              ),
+                      ),
+                      actions: [
+                        TextButton(
+                          onPressed: () => Navigator.pop(context),
+                          child: const Text('Cancel'),
+                        ),
+                      ],
+                    ),
+                  );
+                  if (chosen != null &&
+                      mounted &&
+                      entry.value.contains(chosen)) {
+                    widget.state.setState(
+                      () => widget.state.collectionCovers[entry.key] = chosen,
+                    );
+                    setState(() {});
+                    await widget.state.save();
+                  }
+                }
+                if (!context.mounted) return;
                 if (action == 'rename') {
                   final name = await widget.state.askText(
                     context,
@@ -2136,6 +2446,12 @@ class _CollectionsPageState extends State<_CollectionsPage> {
                     widget.state.setState(() {
                       widget.state.collections[name] = widget.state.collections
                           .remove(entry.key)!;
+                      final cover = widget.state.collectionCovers.remove(
+                        entry.key,
+                      );
+                      if (cover != null) {
+                        widget.state.collectionCovers[name] = cover;
+                      }
                     });
                     setState(() {});
                     widget.state.save();
@@ -2163,9 +2479,10 @@ class _CollectionsPageState extends State<_CollectionsPage> {
                     ),
                   );
                   if (yes == true && mounted) {
-                    widget.state.setState(
-                      () => widget.state.collections.remove(entry.key),
-                    );
+                    widget.state.setState(() {
+                      widget.state.collections.remove(entry.key);
+                      widget.state.collectionCovers.remove(entry.key);
+                    });
                     setState(() {});
                     widget.state.save();
                   }
@@ -2173,6 +2490,7 @@ class _CollectionsPageState extends State<_CollectionsPage> {
               },
               itemBuilder: (_) => const [
                 PopupMenuItem(value: 'rename', child: Text('Rename')),
+                PopupMenuItem(value: 'cover', child: Text('Choose cover')),
                 PopupMenuItem(
                   value: 'remove',
                   child: Text('Remove collection'),

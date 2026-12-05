@@ -43,6 +43,44 @@ class PendingMediaEngine extends Engine {
 }
 
 void main() {
+  testWidgets('grid sizing visibly changes card width', (tester) async {
+    tester.view.physicalSize = const Size(800, 600);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final items = List<Json>.generate(
+      4,
+      (i) => {
+        'provider': 'artic',
+        'id': '$i',
+        'title': 'Work $i',
+        'source_url': 'https://www.artic.edu/artworks/$i',
+      },
+    );
+    Future<void> show(int width) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: MediaGrid(
+              items: items,
+              favorite: (_) {},
+              saved: const {},
+              cardWidth: width,
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+    }
+
+    await show(160);
+    final compact = tester.getSize(find.byType(Card).first).width;
+    await show(480);
+    expect(
+      tester.getSize(find.byType(Card).first).width,
+      greaterThan(compact * 2),
+    );
+  });
   test(
     'disposing an offscreen media provider cancels its native request',
     () async {

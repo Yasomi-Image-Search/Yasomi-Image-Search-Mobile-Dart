@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -237,5 +238,152 @@ void main() {
     await tester.testTextInput.receiveAction(TextInputAction.search);
     await tester.pumpAndSettle();
     expect(engine.safeModes, [false]);
+  });
+  testWidgets('history is opt-in and private mode prevents new saved queries', (
+    tester,
+  ) async {
+    final engine = FakeEngine();
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [engineProvider.overrideWithValue(engine)],
+        child: const YasomiApp(),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('NASA'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), 'private-moon');
+    await tester.testTextInput.receiveAction(TextInputAction.search);
+    await tester.pumpAndSettle();
+    expect(
+      (await SharedPreferences.getInstance()).getStringList('queryHistory'),
+      isNull,
+    );
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Settings'));
+    await tester.pumpAndSettle();
+    final privateToggle = find.widgetWithText(SwitchListTile, 'Private search');
+    await tester.scrollUntilVisible(privateToggle, 350);
+    await tester.ensureVisible(privateToggle);
+    await tester.pumpAndSettle();
+    await tester.tap(privateToggle);
+    await tester.pumpAndSettle();
+    expect(
+      (await SharedPreferences.getInstance()).getBool('privateSearch'),
+      false,
+    );
+    await tester.tap(find.text('Discover'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('NASA'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), 'public-moon');
+    await tester.testTextInput.receiveAction(TextInputAction.search);
+    await tester.pumpAndSettle();
+    expect(
+      (await SharedPreferences.getInstance()).getStringList('queryHistory'),
+      ['public-moon'],
+    );
+  });
+  testWidgets('local history can be filtered without querying a provider', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      const MaterialApp(home: SearchHistoryDialog(queries: ['Moon', 'Forest'])),
+    );
+    await tester.enterText(find.byType(TextField), 'MOON');
+    await tester.pumpAndSettle();
+    expect(find.text('Moon'), findsOneWidget);
+    expect(find.text('Forest'), findsNothing);
+  });
+  testWidgets(
+    'chosen collection cover persists and follows collection rename',
+    (tester) async {
+      final first = {
+        'provider': 'artic',
+        'id': '1',
+        'title': 'First saved',
+        'source_url': 'https://www.artic.edu/artworks/1',
+      };
+      final second = {...first, 'id': '2', 'title': 'Second saved'};
+      SharedPreferences.setMockInitialValues({
+        'favorites': [jsonEncode(first), jsonEncode(second)],
+        'collections': jsonEncode({
+          'Space': ['artic:1', 'artic:2'],
+        }),
+      });
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [engineProvider.overrideWithValue(FakeEngine())],
+          child: const YasomiApp(),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Collections'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byType(PopupMenuButton<String>));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Choose cover'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Second saved'));
+      await tester.pumpAndSettle();
+      final prefs = await SharedPreferences.getInstance();
+      expect(
+        jsonDecode(prefs.getString('collectionCovers')!)['Space'],
+        'artic:2',
+      );
+      await tester.tap(find.byType(PopupMenuButton<String>));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Rename'));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField), 'Astronomy');
+      await tester.tap(find.text('Save'));
+      await tester.pumpAndSettle();
+      expect(jsonDecode(prefs.getString('collectionCovers')!), {
+        'Astronomy': 'artic:2',
+      });
+    },
+  );
+  testWidgets('reset preferences preserves saved media and local history', (
+    tester,
+  ) async {
+    final item = {
+      'provider': 'artic',
+      'id': '1',
+      'title': 'Saved work',
+      'source_url': 'https://www.artic.edu/artworks/1',
+    };
+    SharedPreferences.setMockInitialValues({
+      'performance': true,
+      'privateSearch': false,
+      'safeOnly': false,
+      'cardWidth': 400,
+      'queryHistory': ['moon'],
+      'favorites': [jsonEncode(item)],
+    });
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [engineProvider.overrideWithValue(FakeEngine())],
+        child: const YasomiApp(),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Settings'));
+    await tester.pumpAndSettle();
+    final reset = find.widgetWithText(ListTile, 'Reset preferences');
+    await tester.scrollUntilVisible(reset, 350);
+    await tester.ensureVisible(reset);
+    await tester.pumpAndSettle();
+    await tester.tap(reset);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Reset'));
+    await tester.pumpAndSettle();
+    final prefs = await SharedPreferences.getInstance();
+    expect(prefs.getBool('performance'), false);
+    expect(prefs.getBool('safeOnly'), true);
+    expect(prefs.getBool('privateSearch'), true);
+    expect(prefs.getInt('cardWidth'), 260);
+    expect(prefs.getStringList('queryHistory'), ['moon']);
+    expect(prefs.getStringList('favorites'), hasLength(1));
   });
 }

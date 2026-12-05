@@ -1,0 +1,23 @@
+[
+  {
+    "file": "app-arm64-v8a-release.apk",
+    "bytes": 23720965,
+    "sha256": "f2af94be74a70fb83410ae368a15f976c5df50be883f6e2b0461e6c359a1f318",
+    "native": {
+      "arm64-v8a": {
+        "libyasomi_native.so": {
+          "bytes": 4963224,
+          "sha256": "2edc657336604ed7a746e354334272421c5345342592f3a1c35b267b6f8f085c"
+        },
+        "libflutter.so": {
+          "bytes": 11346352,
+          "sha256": "897269cb58e4ae58e67be458235a15180eee37dd8a0fd648bfc095798bf1a005"
+        },
+        "libapp.so": {
+          "bytes": 6357976,
+          "sha256": "436a01687cb6683a154cbd25b69046ff728e6778989c887b21766d24b0b1d7a5"
+        }
+      }
+    }
+  }
+]
