@@ -83,10 +83,12 @@ jobs:
           timeout 180 bash -c 'until adb shell getprop sys.boot_completed | tr -d "\r" | grep -q 1; do sleep 2; done'
           bash tools/capture_android.sh emulator-5554 &
           collector=$!
-          trap 'kill "$collector" 2>/dev/null || true; cp "$RUNNER_TEMP/yasomi-emulator.log" docs/emulator.log || true' EXIT
-          flutter test integration_test/simple_test.dart -d emulator-5554 --dart-define=YASOMI_SECURE_STORAGE_TEST=true --dart-define=YASOMI_CAPTURE_SCREENSHOTS=true
+          adb -s emulator-5554 logcat -v threadtime -s flutter AndroidRuntime > docs/android-logcat.log &
+          logcat=$!
+          trap 'kill "$collector" "$logcat" 2>/dev/null || true; cp "$RUNNER_TEMP/yasomi-emulator.log" docs/emulator.log || true; adb -s emulator-5554 emu kill || true' EXIT
+          flutter test integration_test/simple_test.dart -d emulator-5554 --no-dds --verbose --dart-define=YASOMI_SECURE_STORAGE_TEST=true --dart-define=YASOMI_CAPTURE_SCREENSHOTS=true 2>&1 | tee docs/native-integration.log
           if [ "$GITHUB_REF_NAME" != main ] || [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then
-            flutter test integration_test/live_performance_test.dart -d emulator-5554 --dart-define=YASOMI_LIVE_TESTS=true
+            flutter test integration_test/live_performance_test.dart -d emulator-5554 --no-dds --verbose --dart-define=YASOMI_LIVE_TESTS=true 2>&1 | tee docs/live-integration.log
           fi
       - if: always()
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
@@ -96,6 +98,9 @@ jobs:
             client/docs/ci-screenshots/
             client/docs/benchmarks/
             client/docs/emulator.log
+            client/docs/android-logcat.log
+            client/docs/native-integration.log
+            client/docs/live-integration.log
             client/docs/format.patch
       - working-directory: client
         run: git diff --exit-code -- lib test integration_test
