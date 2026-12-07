@@ -38,6 +38,11 @@ jobs:
           rustup target add aarch64-linux-android armv7-linux-androideabi x86_64-linux-android
           echo "$ANDROID_HOME/cmdline-tools/latest/bin" >> "$GITHUB_PATH"
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "build-tools;36.0.0" "ndk;28.2.13676358"
+      - name: Native dependency audit
+        working-directory: client/rust
+        run: |
+          cargo install cargo-audit --version 0.23.0 --locked
+          cargo audit
       - working-directory: client
         run: flutter pub get --enforce-lockfile
       - working-directory: client
