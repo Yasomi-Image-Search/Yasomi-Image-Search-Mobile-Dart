@@ -45,8 +45,8 @@ jobs:
         run: flutter pub get --enforce-lockfile
       - working-directory: client
         run: |
-          dart format lib test integration_test
-          git diff --binary -- lib test integration_test > docs/format.patch
+          dart format lib test integration_test test_driver
+          git diff --binary -- lib test integration_test test_driver > docs/format.patch
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         with:
           name: format-patch-Android
@@ -100,9 +100,9 @@ jobs:
           adb -s emulator-5554 logcat -v threadtime -s flutter AndroidRuntime > docs/android-logcat.log &
           logcat=$!
           trap 'kill "$collector" "$logcat" 2>/dev/null || true; cp "$RUNNER_TEMP/yasomi-emulator.log" docs/emulator.log || true; adb -s emulator-5554 emu kill || true' EXIT
-          flutter test integration_test/simple_test.dart -d emulator-5554 --verbose --dart-define=YASOMI_SECURE_STORAGE_TEST=true --dart-define=YASOMI_CAPTURE_SCREENSHOTS=true 2>&1 | tee docs/native-integration.log
+          flutter drive --no-dds --driver=test_driver/integration_test.dart --target=integration_test/simple_test.dart -d emulator-5554 --verbose --dart-define=YASOMI_SECURE_STORAGE_TEST=true --dart-define=YASOMI_CAPTURE_SCREENSHOTS=true 2>&1 | tee docs/native-integration.log
           if [ "$GITHUB_REF_NAME" != main ] || [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then
-            flutter test integration_test/live_performance_test.dart -d emulator-5554 --verbose --dart-define=YASOMI_LIVE_TESTS=true 2>&1 | tee docs/live-integration.log
+            flutter drive --no-dds --driver=test_driver/integration_test.dart --target=integration_test/live_performance_test.dart -d emulator-5554 --verbose --dart-define=YASOMI_LIVE_TESTS=true 2>&1 | tee docs/live-integration.log
           fi
           if [ "$GITHUB_REF_NAME" != main ] || [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then
             python tools/verify_android_evidence.py --workflow
@@ -122,4 +122,4 @@ jobs:
             client/docs/live-integration.log
             client/docs/format.patch
       - working-directory: client
-        run: git diff --exit-code -- lib test integration_test
+        run: git diff --exit-code -- lib test integration_test test_driver
