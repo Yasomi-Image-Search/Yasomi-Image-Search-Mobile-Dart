@@ -31,16 +31,19 @@ class EvidenceTests(unittest.TestCase):
         result = {key: True for key in ["success", "controller_workflow",
             "favorite_persisted", "collection_restored", "cover_restored",
             "history_persisted", "private_history_excluded_from_backup"]}
-        result.update(results=20, download_bytes=10)
+        result.update(results=20, download_bytes=10, workload="controlled fixture")
         with tempfile.TemporaryDirectory() as root:
             path = Path(root) / "workflow.json"
             path.write_text(json.dumps(result))
             verify_workflow(path)
             result["cover_restored"] = False
+            result["success"] = False
             path.write_text(json.dumps(result))
+            verify_workflow(path, require_success=False)
             with self.assertRaises(ValueError):
                 verify_workflow(path)
             path.write_text("run-as: unknown package")
+            verify_workflow(path, require_success=False)
             with self.assertRaises(ValueError):
                 verify_workflow(path)
 

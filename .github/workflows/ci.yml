@@ -78,6 +78,7 @@ jobs:
         working-directory: client
         timeout-minutes: 20
         run: |
+          set -euo pipefail
           export PATH="$ANDROID_HOME/platform-tools:$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/emulator:$PATH"
           export ANDROID_AVD_HOME="$RUNNER_TEMP/yasomi-avd"
           mkdir -p "$ANDROID_AVD_HOME"
@@ -93,9 +94,9 @@ jobs:
           adb -s emulator-5554 logcat -v threadtime -s flutter AndroidRuntime > docs/android-logcat.log &
           logcat=$!
           trap 'kill "$collector" "$logcat" 2>/dev/null || true; cp "$RUNNER_TEMP/yasomi-emulator.log" docs/emulator.log || true; adb -s emulator-5554 emu kill || true' EXIT
-          flutter test integration_test/simple_test.dart -d emulator-5554 --no-dds --verbose --dart-define=YASOMI_SECURE_STORAGE_TEST=true --dart-define=YASOMI_CAPTURE_SCREENSHOTS=true 2>&1 | tee docs/native-integration.log
+          flutter test integration_test/simple_test.dart -d emulator-5554 --verbose --dart-define=YASOMI_SECURE_STORAGE_TEST=true --dart-define=YASOMI_CAPTURE_SCREENSHOTS=true 2>&1 | tee docs/native-integration.log
           if [ "$GITHUB_REF_NAME" != main ] || [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then
-            flutter test integration_test/live_performance_test.dart -d emulator-5554 --no-dds --verbose --dart-define=YASOMI_LIVE_TESTS=true 2>&1 | tee docs/live-integration.log
+            flutter test integration_test/live_performance_test.dart -d emulator-5554 --verbose --dart-define=YASOMI_LIVE_TESTS=true 2>&1 | tee docs/live-integration.log
           fi
           if [ "$GITHUB_REF_NAME" != main ] || [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then
             python tools/verify_android_evidence.py --workflow

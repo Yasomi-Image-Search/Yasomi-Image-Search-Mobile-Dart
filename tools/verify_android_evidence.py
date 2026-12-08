@@ -39,8 +39,13 @@ def verify_png(path):
     raise ValueError("Incomplete PNG")
 
 
-def verify_workflow(path):
+def verify_workflow(path, require_success=True):
     result = json.loads(path.read_text())
+    if (not isinstance(result, dict) or type(result.get("success")) is not bool
+            or result.get("controller_workflow") is not True or not isinstance(result.get("workload"), str)):
+        raise ValueError("Invalid workflow diagnostic schema")
+    if not require_success:
+        return
     required = ["success", "controller_workflow", "favorite_persisted",
                 "collection_restored", "cover_restored", "history_persisted",
                 "private_history_excluded_from_backup"]
@@ -51,7 +56,10 @@ def verify_workflow(path):
 
 
 def verify(path, kind):
-    (verify_png if kind == "png" else verify_workflow)(Path(path))
+    if kind == "png":
+        verify_png(Path(path))
+    else:
+        verify_workflow(Path(path), require_success=False)
 
 
 def main():

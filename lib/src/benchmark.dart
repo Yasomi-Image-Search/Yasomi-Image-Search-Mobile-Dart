@@ -139,6 +139,10 @@ extension _NativeWorkflowBenchmark on _YasomiAppState {
         await Future<void>.delayed(const Duration(milliseconds: 50));
       }
       if (downloads.first['status'] != 'Complete') {
+        metrics['download_error'] = downloads.first['error'];
+        metrics['download_status'] = downloads.first['status'];
+        metrics['download_provider'] = downloadable['provider'];
+        metrics['download_media_id'] = downloadable['id'];
         throw StateError('Permitted download failed');
       }
       final downloaded = File(downloads.first['path'] as String);
