@@ -3,7 +3,25 @@ part of 'app.dart';
 /// Explicit opt-in instrumentation, using the same native engine, widgets and
 /// persistence/download controllers as the application. Normal launches skip it.
 extension _NativeWorkflowBenchmark on _YasomiAppState {
-  Future<void> _benchmarkFrame(Directory root, String name) async {
+  Future<void> _benchmarkFrame(Directory root, String name, {GlobalKey? mediaKey}) async {
+    if (mediaKey != null) {
+      bool ready() {
+        var decoded = false;
+        void visit(Element element) {
+          final widget = element.widget;
+          if (widget is RawImage && widget.image != null) decoded = true;
+          element.visitChildren(visit);
+        }
+        final context = mediaKey.currentContext;
+        if (context is Element) visit(context);
+        return decoded;
+      }
+      final wait = Stopwatch()..start();
+      while (!ready() && wait.elapsed < const Duration(seconds: 20)) {
+        await Future<void>.delayed(const Duration(milliseconds: 100));
+      }
+      if (!ready()) throw StateError('No decoded $name image was available for graphical evidence');
+    }
     await Future<void>.delayed(const Duration(milliseconds: 350));
     await WidgetsBinding.instance.endOfFrame;
     final boundary =
@@ -82,6 +100,7 @@ extension _NativeWorkflowBenchmark on _YasomiAppState {
         'search_first_thumbnail_ms': query.elapsedMilliseconds,
         'thumbnail_bytes': thumbnail.length,
       });
+      final searchMedia = GlobalKey();
       unawaited(
         _navigator.currentState!.push<void>(
           MaterialPageRoute(
@@ -90,6 +109,7 @@ extension _NativeWorkflowBenchmark on _YasomiAppState {
                 title: const Text('Openverse · moon · live workflow'),
               ),
               body: MediaGrid(
+                key: searchMedia,
                 items: rows,
                 favorite: favorite,
                 saved: favorites.keys.toSet(),
@@ -99,15 +119,16 @@ extension _NativeWorkflowBenchmark on _YasomiAppState {
           ),
         ),
       );
-      await _benchmarkFrame(output.parent, 'search');
+      await _benchmarkFrame(output.parent, 'search', mediaKey: searchMedia);
+      final viewerMedia = GlobalKey();
       unawaited(
         _navigator.currentState!.push<void>(
           MaterialPageRoute(
-            builder: (_) => MediaViewer(item: first, gallery: results),
+            builder: (_) => MediaViewer(key: viewerMedia, item: first, gallery: results),
           ),
         ),
       );
-      await _benchmarkFrame(output.parent, 'viewer');
+      await _benchmarkFrame(output.parent, 'viewer', mediaKey: viewerMedia);
       _navigator.currentState!.pop();
       favorite(first);
       final identity = '${first['provider']}:${first['id']}';
