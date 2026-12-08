@@ -43,7 +43,8 @@ class DownloadExports(private val activity: FlutterActivity) {
                             val expected = call.argument<String>("sha256") ?: error("Missing download receipt")
                             require(expected.matches(Regex("[a-f0-9]{64}"))) { "Invalid download receipt" }
                             val mime = imageMime(source)
-                            val caption = (call.argument<String>("caption") ?: "").take(4096)
+                            val caption = call.argument<String>("caption") ?: ""
+                            require(caption.length <= 8192)
                             when (call.method) {
                                 "saveGallery" -> saveGallery(source, expected, mime, caption)
                                 "prepareShare" -> {

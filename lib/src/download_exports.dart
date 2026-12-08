@@ -14,9 +14,11 @@ Json downloadExportArguments(Json job) {
   }
   final source = publicHttps(media['source_url'] as String?);
   if (source == null) throw const FormatException('A public source is required.');
+  final caption = '${media['title'] ?? 'Image'}\n${media['author'] ?? 'Creator not supplied'} · ${media['license'] ?? 'License not supplied'}\n${media['attribution'] ?? ''}\n$source';
+  if (caption.length > 8192) throw const FormatException('Source attribution exceeds the Android export limit.');
   return {
     'path': path, 'sha256': digest,
-    'caption': '${media['title'] ?? 'Image'}\n${media['author'] ?? 'Creator not supplied'} · ${media['license'] ?? 'License not supplied'}\n${media['attribution'] ?? ''}\n$source',
+    'caption': caption,
   };
 }
 
