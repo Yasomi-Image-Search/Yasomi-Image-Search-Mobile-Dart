@@ -11,8 +11,15 @@ while true; do
     destination="${destinations[$index]}"
     if [ -f "$destination" ]; then continue; fi
     mkdir -p "$(dirname "$destination")"
+    if ! adb -s "$serial" shell run-as "$package" test -f "/data/user/0/$package/app_flutter/${sources[$index]}" >/dev/null 2>&1; then continue; fi
     if adb -s "$serial" exec-out run-as "$package" cat "/data/user/0/$package/app_flutter/${sources[$index]}" > "$destination.part" 2>/dev/null; then
-      mv "$destination.part" "$destination"
+      kind=png
+      if [[ "$destination" == *.json ]]; then kind=json; fi
+      if python tools/verify_android_evidence.py --single "$kind" "$destination.part" >/dev/null 2>&1; then
+        mv "$destination.part" "$destination"
+      else
+        rm -f "$destination.part"
+      fi
     else
       rm -f "$destination.part"
     fi

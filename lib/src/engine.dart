@@ -151,6 +151,21 @@ Json publicRecordMetadata(dynamic value) {
   return kept;
 }
 
+/// Select card candidates using the engine's canonical filter decision, while
+/// leaving every source record attached for attribution in the viewer.
+List<Json> matchingDisplaySources(Json item, {required bool filtersActive}) {
+  final sources = (item['_sources'] as List?)?.whereType<Json>().toList() ?? [item];
+  final matched = item['_matching_source_keys'];
+  if (matched is List) {
+    final keys = matched.whereType<String>().toSet();
+    return sources.where((source) => keys.contains('${source['provider']}:${source['id']}')).toList();
+  }
+  if (filtersActive) {
+    return sources.where((source) => source['provider'] == item['provider'] && source['id'] == item['id']).toList();
+  }
+  return sources;
+}
+
 abstract class Engine {
   Future<List<Json>> providers();
   Future<Json> search(

@@ -48,6 +48,8 @@ extension _NativeWorkflowBenchmark on _YasomiAppState {
       await _benchmarkFrame(output.parent, 'home');
       final query = Stopwatch()..start();
       final response = await engine.search('moon', 'openverse', 1);
+      metrics['search_provider_errors'] = response['errors'];
+      metrics['search_attempts'] = 1;
       metrics['search_first_response_ms'] = query.elapsedMilliseconds;
       if ((response['errors'] as List).isNotEmpty) {
         throw StateError('Live Openverse query failed');

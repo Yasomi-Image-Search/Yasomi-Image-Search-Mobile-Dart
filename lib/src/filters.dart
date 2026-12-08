@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:material_ui/material_ui.dart';
 
 import 'engine.dart';
@@ -61,8 +63,8 @@ Json localFilterInput(
     throw const FormatException('Publication start is after the end.');
   }
   final author = (text['author_contains'] ?? '').trim();
-  if (author.length > 256) {
-    throw const FormatException('Creator search is limited to 256 characters.');
+  if (utf8.encode(author).length > 256) {
+    throw const FormatException('Creator search text exceeds the supported size.');
   }
   if (author.isNotEmpty) result['author_contains'] = author;
   if (orientation.isNotEmpty) result['orientation'] = orientation;

@@ -72,6 +72,8 @@ jobs:
             client/build/app/outputs/flutter-apk/*.apk
             client/build/app/outputs/bundle/release/*.aab
           if-no-files-found: error
+      - working-directory: client
+        run: python -m unittest discover -s tools -p test_android_evidence.py
       - name: Emulator integration test
         working-directory: client
         timeout-minutes: 20
@@ -94,6 +96,11 @@ jobs:
           flutter test integration_test/simple_test.dart -d emulator-5554 --no-dds --verbose --dart-define=YASOMI_SECURE_STORAGE_TEST=true --dart-define=YASOMI_CAPTURE_SCREENSHOTS=true 2>&1 | tee docs/native-integration.log
           if [ "$GITHUB_REF_NAME" != main ] || [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then
             flutter test integration_test/live_performance_test.dart -d emulator-5554 --no-dds --verbose --dart-define=YASOMI_LIVE_TESTS=true 2>&1 | tee docs/live-integration.log
+          fi
+          if [ "$GITHUB_REF_NAME" != main ] || [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then
+            python tools/verify_android_evidence.py --workflow
+          else
+            python tools/verify_android_evidence.py
           fi
       - if: always()
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f

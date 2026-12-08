@@ -1435,6 +1435,7 @@ class _SearchPageState extends ConsumerState<_SearchPage> {
             (group) => {
               ...(group['representative'] as Json),
               '_sources': group['sources'],
+              '_matching_source_keys': group['matching_source_keys'],
               '_visually_similar': group['visually_similar'],
             },
           ),
@@ -1775,6 +1776,7 @@ class _SearchPageState extends ConsumerState<_SearchPage> {
                             items: rendered,
                             cardWidth: widget.state.cardWidth,
                             presentation: presentation,
+                            filtersActive: filters.isNotEmpty,
                             favorite: (item) {
                               widget.state.favorite(item);
                               setState(() {});
@@ -1819,6 +1821,7 @@ class MediaGrid extends StatelessWidget {
     this.download,
     this.presentation = 'masonry',
     this.cardWidth = 260,
+    this.filtersActive = false,
   });
   final List<Json> items;
   final void Function(Json) favorite;
@@ -1827,19 +1830,22 @@ class MediaGrid extends StatelessWidget {
   final void Function(Json)? download;
   final String presentation;
   final int cardWidth;
+  final bool filtersActive;
   @override
   Widget build(BuildContext context) {
     if (items.isNotEmpty && presentation != 'masonry') {
       final groups = <String, List<Json>>{};
       for (final item in items) {
-        final sources = (item['_sources'] as List?)?.cast<Json>() ?? [item];
+        final allSources = (item['_sources'] as List?)?.cast<Json>() ?? [item];
+        final sources = matchingDisplaySources(item, filtersActive: filtersActive);
         final seen = <String>{};
         for (final source in sources) {
           final id = source['provider'] as String;
           if (seen.add(id)) {
             groups.putIfAbsent(id, () => []).add({
               ...source,
-              '_sources': sources,
+              '_sources': allSources,
+              '_matching_source_keys': item['_matching_source_keys'],
             });
           }
         }
