@@ -1837,7 +1837,10 @@ class MediaGrid extends StatelessWidget {
       final groups = <String, List<Json>>{};
       for (final item in items) {
         final allSources = (item['_sources'] as List?)?.cast<Json>() ?? [item];
-        final sources = matchingDisplaySources(item, filtersActive: filtersActive);
+        final sources = matchingDisplaySources(
+          item,
+          filtersActive: filtersActive,
+        );
         final seen = <String>{};
         for (final source in sources) {
           final id = source['provider'] as String;

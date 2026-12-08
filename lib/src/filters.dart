@@ -64,7 +64,9 @@ Json localFilterInput(
   }
   final author = (text['author_contains'] ?? '').trim();
   if (utf8.encode(author).length > 256) {
-    throw const FormatException('Creator search text exceeds the supported size.');
+    throw const FormatException(
+      'Creator search text exceeds the supported size.',
+    );
   }
   if (author.isNotEmpty) result['author_contains'] = author;
   if (orientation.isNotEmpty) result['orientation'] = orientation;

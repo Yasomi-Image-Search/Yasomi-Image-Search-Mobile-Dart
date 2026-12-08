@@ -5,9 +5,18 @@ void main() {
   test('creator filter uses the native UTF-8 byte limit', () {
     final han = List.filled(85, '漢').join();
     expect(localFilterInput({'author_contains': han})['author_contains'], han);
-    expect(localFilterInput({'author_contains': '${han}a'})['author_contains'], '${han}a');
-    expect(() => localFilterInput({'author_contains': '${han}漢'}), throwsFormatException);
-    expect(() => localFilterInput({'author_contains': '${han}ab'}), throwsFormatException);
+    expect(
+      localFilterInput({'author_contains': '${han}a'})['author_contains'],
+      '${han}a',
+    );
+    expect(
+      () => localFilterInput({'author_contains': '${han}漢'}),
+      throwsFormatException,
+    );
+    expect(
+      () => localFilterInput({'author_contains': '${han}ab'}),
+      throwsFormatException,
+    );
   });
   test('local filters normalize typed values without inventing metadata', () {
     final filter = localFilterInput(
