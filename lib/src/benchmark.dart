@@ -20,7 +20,9 @@ extension _NativeWorkflowBenchmark on _YasomiAppState {
       while (!ready() && wait.elapsed < const Duration(seconds: 20)) {
         await Future<void>.delayed(const Duration(milliseconds: 100));
       }
-      if (!ready()) throw StateError('No decoded $name image was available for graphical evidence');
+      if (!ready()) {
+        throw StateError('No decoded $name image was available for graphical evidence');
+      }
     }
     await Future<void>.delayed(const Duration(milliseconds: 350));
     await WidgetsBinding.instance.endOfFrame;
