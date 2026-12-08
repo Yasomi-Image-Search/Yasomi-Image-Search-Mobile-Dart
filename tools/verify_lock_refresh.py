@@ -1,15 +1,31 @@
-"""Hosted lock refresh must not cause unrelated package drift."""
+"""Hosted refresh permits only the reviewed Engine revision and two security fixes."""
 from pathlib import Path
+import re
 import subprocess
 import tomllib
 
 before = tomllib.loads(subprocess.check_output(["git", "show", "HEAD:rust/Cargo.lock"], text=True))
 after = tomllib.loads(Path("rust/Cargo.lock").read_text())
-old_other = [p for p in before["package"] if p["name"] != "serde_json"]
-new_other = [p for p in after["package"] if p["name"] != "serde_json"]
+manifest = tomllib.loads(Path("rust/Cargo.toml").read_text())
+allowed = {"serde_json", "pin-project-lite", "yasomi-engine"}
+old_other = [p for p in before["package"] if p["name"] not in allowed]
+new_other = [p for p in after["package"] if p["name"] not in allowed]
 if old_other != new_other:
     raise SystemExit("Unexpected dependency drift: inspect the resolver diff before accepting")
-versions = [p["version"] for p in after["package"] if p["name"] == "serde_json"]
-if versions != ["1.0.157"]:
-    raise SystemExit(f"Expected only patched serde_json1.0.157, found {versions}")
-print("Patched serde_json1.0.157; all other locked packages unchanged")
+for name, expected in [("serde_json", "1.0.157"), ("pin-project-lite", "0.2.19")]:
+    versions = [p["version"] for p in after["package"] if p["name"] == name]
+    if versions != [expected]:
+        raise SystemExit(f"Expected only {name}{expected}, found {versions}")
+engine = manifest["dependencies"]["yasomi-engine"]
+revision = engine["rev"]
+if not re.fullmatch(r"[a-f0-9]{40}", revision):
+    raise SystemExit("Engine must use a complete immutable revision")
+expected_source = f"git+{engine['git']}?rev={revision}#{revision}"
+old_engine = [p for p in before["package"] if p["name"] == "yasomi-engine"]
+new_engine = [p for p in after["package"] if p["name"] == "yasomi-engine"]
+if len(old_engine) != 1 or len(new_engine) != 1 or new_engine[0].get("source") != expected_source:
+    raise SystemExit("Locked engine does not match the reviewed manifest revision")
+if ({k: v for k, v in old_engine[0].items() if k != "source"}
+        != {k: v for k, v in new_engine[0].items() if k != "source"}):
+    raise SystemExit("Engine package/dependency shape changed; review explicitly")
+print("Only reviewed Engine source, serde_json1.0.157 and pin-project-lite0.2.19 may differ")

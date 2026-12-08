@@ -1,4 +1,4 @@
-name: Refresh patched native JSON lock
+name: Refresh reviewed native security lock
 on:
   push:
     paths:
@@ -14,6 +14,7 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
       - run: rustup toolchain install 1.99.1 --profile minimal
       - run: cargo +1.99.1 update --manifest-path rust/Cargo.toml --package serde_json --precise 1.0.157
+      - run: cargo +1.99.1 update --manifest-path rust/Cargo.toml --package pin-project-lite --precise 0.2.19
       - run: python tools/verify_lock_refresh.py
       - run: git diff --binary -- rust/Cargo.lock > native-lock.patch
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f

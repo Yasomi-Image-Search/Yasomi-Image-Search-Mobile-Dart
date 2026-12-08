@@ -57,6 +57,7 @@ void main() {
       );
       expect(nativeFiltered.length, 1);
       expect((nativeFiltered.single['sources'] as List).length, 2);
+      expect(nativeFiltered.single['matching_source_keys'], ['artic:1']);
       expect(
         (nativeFiltered.single['representative'] as Json)['provider'],
         'artic',
