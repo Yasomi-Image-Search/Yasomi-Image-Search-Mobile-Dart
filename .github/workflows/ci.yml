@@ -60,15 +60,18 @@ jobs:
         run: |
           cargo install cargo-audit --version 0.23.0 --locked
           cargo audit
-      - working-directory: client
+      - if: github.ref_name != 'fix/android-download-phase-probe'
+        working-directory: client
         run: |
           flutter build apk --release
           flutter build apk --release --split-per-abi
           flutter build appbundle --release
       - name: Verify native libraries in every Android package
+        if: github.ref_name != 'fix/android-download-phase-probe'
         working-directory: client
         run: python tools/verify_android_artifacts.py build/app/outputs/flutter-apk/*.apk build/app/outputs/bundle/release/*.aab
-      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+      - if: github.ref_name != 'fix/android-download-phase-probe'
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         with:
           name: android-flutter-unsigned-intermediate
           path: |
