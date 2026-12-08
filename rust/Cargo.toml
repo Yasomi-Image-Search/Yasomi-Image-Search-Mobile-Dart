@@ -26,7 +26,7 @@ unexpected_cfgs = { level = "warn", check-cfg = ['cfg(frb_expand)'] }
 
 [dependencies.yasomi-engine]
 git = 'https://github.com/Yasomi-Image-Search/Yasomi-Image-Search-Engine.git'
-rev = '2fd98de6bf56b3688ee2c0d33529833809f05cee'
+rev = '880e01b2fadd3475b512e436c63b19c62ca838fc'
 
 [dependencies.yasomi-installer]
 git = 'https://github.com/Yasomi-Image-Search/Yasomi-Image-Search-Installer.git'
