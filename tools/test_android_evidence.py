@@ -43,7 +43,8 @@ class EvidenceTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 verify_workflow(path)
             path.write_text("run-as: unknown package")
-            verify_workflow(path, require_success=False)
+            with self.assertRaises(ValueError):
+                verify_workflow(path, require_success=False)
             with self.assertRaises(ValueError):
                 verify_workflow(path)
 
