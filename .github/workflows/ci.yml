@@ -98,10 +98,10 @@ jobs:
           logcat=$!
           trap 'kill "$collector" "$logcat" 2>/dev/null || true; cp "$RUNNER_TEMP/yasomi-emulator.log" docs/emulator.log || true; adb -s emulator-5554 emu kill || true' EXIT
           flutter test integration_test/simple_test.dart -d emulator-5554 --verbose --dart-define=YASOMI_SECURE_STORAGE_TEST=true --dart-define=YASOMI_CAPTURE_SCREENSHOTS=true 2>&1 | tee docs/native-integration.log
+          flutter test integration_test/android_exports_test.dart -d emulator-5554 --verbose 2>&1 | tee docs/android-export-integration.log
           if [ "$GITHUB_REF_NAME" != main ] || [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then
             flutter test integration_test/live_performance_test.dart -d emulator-5554 --verbose --dart-define=YASOMI_LIVE_TESTS=true 2>&1 | tee docs/live-integration.log
           fi
-          flutter test integration_test/android_exports_test.dart -d emulator-5554 --verbose 2>&1 | tee docs/android-export-integration.log
           if [ "$GITHUB_REF_NAME" != main ] || [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then
             python tools/verify_android_evidence.py --workflow
           else

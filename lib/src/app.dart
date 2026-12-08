@@ -309,7 +309,9 @@ class _YasomiAppState extends ConsumerState<YasomiApp> {
     Future<void> worker() async {
       try {
         while (mounted) {
-          final job = downloads.where((j) => j['status'] == 'Queued').firstOrNull;
+          final job = downloads
+              .where((j) => j['status'] == 'Queued')
+              .firstOrNull;
           if (job == null) break;
           setState(() => job['status'] = 'Downloading');
           Timer? poll;
@@ -320,19 +322,39 @@ class _YasomiAppState extends ConsumerState<YasomiApp> {
             }
             poll = Timer.periodic(const Duration(milliseconds: 500), (_) async {
               try {
-                final progress = await engine.downloadProgress(job['id'] as String);
+                final progress = await engine.downloadProgress(
+                  job['id'] as String,
+                );
                 if (mounted && job['status'] == 'Downloading') {
-                  setState(() { job['bytes'] = progress['bytes'] ?? job['bytes']; job['total'] = progress['total']; });
+                  setState(() {
+                    job['bytes'] = progress['bytes'] ?? job['bytes'];
+                    job['total'] = progress['total'];
+                  });
                 }
-              } catch (_) { /* Completion handles a stopped native worker. */ }
+              } catch (_) {
+                /* Completion handles a stopped native worker. */
+              }
             });
-            final receipt = await engine.download(job['media'] as Json, directory, job['filename'] as String, job['id'] as String);
+            final receipt = await engine.download(
+              job['media'] as Json,
+              directory,
+              job['filename'] as String,
+              job['id'] as String,
+            );
             if (mounted) {
-              setState(() { job.addAll(receipt); job['status'] = 'Complete'; });
+              setState(() {
+                job.addAll(receipt);
+                job['status'] = 'Complete';
+              });
             }
           } catch (error) {
             if (mounted) {
-              setState(() { job['status'] = job['status'] == 'Cancelling' ? 'Cancelled' : 'Failed'; job['error'] = error.toString(); });
+              setState(() {
+                job['status'] = job['status'] == 'Cancelling'
+                    ? 'Cancelled'
+                    : 'Failed';
+                job['error'] = error.toString();
+              });
             }
           } finally {
             poll?.cancel();
@@ -348,9 +370,12 @@ class _YasomiAppState extends ConsumerState<YasomiApp> {
         }
       }
     }
+
     activeDownloadLimit ??= downloadConcurrency;
     final tasks = <Future<void>>[];
-    while (mounted && activeDownloadWorkers < activeDownloadLimit! && downloads.any((job) => job['status'] == 'Queued')) {
+    while (mounted &&
+        activeDownloadWorkers < activeDownloadLimit! &&
+        downloads.any((job) => job['status'] == 'Queued')) {
       activeDownloadWorkers++;
       downloading = true;
       tasks.add(worker());
@@ -358,6 +383,7 @@ class _YasomiAppState extends ConsumerState<YasomiApp> {
     if (!downloading) activeDownloadLimit = null;
     await Future.wait(tasks);
   }
+
   Future<void> cancelJob(Json job, Engine engine) async {
     if (job['status'] == 'Queued') {
       setState(() => job['status'] = 'Cancelled');
@@ -892,33 +918,42 @@ class _HomeState extends ConsumerState<_Home> {
               MaterialPageRoute<void>(builder: (_) => const AccountManager()),
             ),
           ),
-          if (!Platform.isAndroid) ListTile(
-            title: const Text('Download directory'),
-            subtitle: Text(
-              widget.state.downloadDirectory ??
-                  'Downloads / Yasomi (Documents fallback)',
-            ),
-            onTap: () async {
-              final path = await widget.state.askText(
-                context,
-                'Download directory',
-                initial: widget.state.downloadDirectory ?? '',
-              );
-              if (path != null) {
-                final chosen = path.trim();
-                if (chosen.isNotEmpty && !Directory(chosen).isAbsolute) {
-                  if (context.mounted) {
-                    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Choose an absolute directory, or leave empty for the default.')));
-                  }
-                  return;
-                }
-                widget.state.setState(
-                  () => widget.state.downloadDirectory = chosen.isEmpty ? null : chosen,
+          if (!Platform.isAndroid)
+            ListTile(
+              title: const Text('Download directory'),
+              subtitle: Text(
+                widget.state.downloadDirectory ??
+                    'Downloads / Yasomi (Documents fallback)',
+              ),
+              onTap: () async {
+                final path = await widget.state.askText(
+                  context,
+                  'Download directory',
+                  initial: widget.state.downloadDirectory ?? '',
                 );
-                widget.state.save();
-              }
-            },
-          ),
+                if (path != null) {
+                  final chosen = path.trim();
+                  if (chosen.isNotEmpty && !Directory(chosen).isAbsolute) {
+                    if (context.mounted) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(
+                          content: Text(
+                            'Choose an absolute directory, or leave empty for the default.',
+                          ),
+                        ),
+                      );
+                    }
+                    return;
+                  }
+                  widget.state.setState(
+                    () => widget.state.downloadDirectory = chosen.isEmpty
+                        ? null
+                        : chosen,
+                  );
+                  widget.state.save();
+                }
+              },
+            ),
           ListTile(
             title: const Text('Thumbnail cache'),
             subtitle: Text(
@@ -1600,8 +1635,14 @@ class _SearchPageState extends ConsumerState<_SearchPage> {
     cancelRequests();
     setState(() {
       selected = ids;
-      items.clear(); rendered.clear(); errors.clear(); next.clear(); failedPages.clear();
-      fetchedRecords = 0; releasedRecords = 0; loading = false;
+      items.clear();
+      rendered.clear();
+      errors.clear();
+      next.clear();
+      failedPages.clear();
+      fetchedRecords = 0;
+      releasedRecords = 0;
+      loading = false;
     });
   }
 
@@ -1719,7 +1760,10 @@ class _SearchPageState extends ConsumerState<_SearchPage> {
   }
 
   Future<void> search({bool more = false, String? retry}) async {
-    if (retry == 'presentation') { await refreshPresentation(generation); return; }
+    if (retry == 'presentation') {
+      await refreshPresentation(generation);
+      return;
+    }
     if (query.text.trim().isEmpty || selected.isEmpty) return;
     cancelRequests();
     final id = ++generation;
@@ -1739,12 +1783,18 @@ class _SearchPageState extends ConsumerState<_SearchPage> {
       }
     });
     final queue = (retry == null ? selected.toList() : [retry])
-        .where((p) => !more || (next.containsKey(p) && !failedPages.containsKey(p)))
+        .where(
+          (p) => !more || (next.containsKey(p) && !failedPages.containsKey(p)),
+        )
         .toList();
     Future<void> worker() async {
       while (queue.isNotEmpty && mounted && generation == id) {
         final provider = queue.removeAt(0);
-        final requestedPage = more ? next[provider]! : retry != null ? failedPages[provider] ?? 1 : 1;
+        final requestedPage = more
+            ? next[provider]!
+            : retry != null
+            ? failedPages[provider] ?? 1
+            : 1;
         final requestId = '${identityHashCode(this)}-$id-$provider';
         activeRequests.add(requestId);
         try {
@@ -1773,7 +1823,9 @@ class _SearchPageState extends ConsumerState<_SearchPage> {
             for (final error in (response['errors'] as List).cast<Json>()) {
               errors[error['provider'] as String] = error['message'] as String;
             }
-            final failed = (response['errors'] as List).cast<Json>().any((e) => e['provider'] == provider);
+            final failed = (response['errors'] as List).cast<Json>().any(
+              (e) => e['provider'] == provider,
+            );
             if (failed) {
               failedPages[provider] = requestedPage;
             } else {
@@ -1786,7 +1838,10 @@ class _SearchPageState extends ConsumerState<_SearchPage> {
           await refreshPresentation(id);
         } catch (e) {
           if (mounted && id == generation) {
-            setState(() { errors[provider] = e.toString(); failedPages[provider] = requestedPage; });
+            setState(() {
+              errors[provider] = e.toString();
+              failedPages[provider] = requestedPage;
+            });
           }
         } finally {
           activeRequests.remove(requestId);
@@ -2876,19 +2931,32 @@ class _DownloadsPageState extends State<_DownloadsPage> {
         await widget.state.save();
       }
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(
-        result['status'] == 'share_required' ? result['message'] as String : share ? 'Android share chooser opened; source attribution is included.' : 'Saved to Pictures / Yasomi.',
-        )));
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              result['status'] == 'share_required'
+                  ? result['message'] as String
+                  : share
+                  ? 'Android share chooser opened; source attribution is included.'
+                  : 'Saved to Pictures / Yasomi.',
+            ),
+          ),
+        );
       }
     } catch (_) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Export failed. The private download is retained.')));
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Export failed. The private download is retained.'),
+          ),
+        );
       }
     } finally {
       exporting.remove(id);
       if (mounted) setState(() {});
     }
   }
+
   @override
   Widget build(BuildContext context) => ListView(
     padding: const EdgeInsets.all(20),
@@ -2924,8 +2992,12 @@ class _DownloadsPageState extends State<_DownloadsPage> {
                         : null,
                   ),
                 if (job['path'] != null) SelectableText(job['path'] as String),
-                if (job['exportStatus'] is String) Text(job['exportStatus'] as String),
-                if (job['media'] is Json) Text('${(job['media'] as Json)['author'] ?? 'Creator not supplied'} · ${(job['media'] as Json)['license'] ?? 'License not supplied'}'),
+                if (job['exportStatus'] is String)
+                  Text(job['exportStatus'] as String),
+                if (job['media'] is Json)
+                  Text(
+                    '${(job['media'] as Json)['author'] ?? 'Creator not supplied'} · ${(job['media'] as Json)['license'] ?? 'License not supplied'}',
+                  ),
                 if (job['error'] != null)
                   Text(
                     job['error'] as String,
@@ -2956,8 +3028,24 @@ class _DownloadsPageState extends State<_DownloadsPage> {
                         child: const Text('Retry'),
                       ),
                     if (Platform.isAndroid && job['status'] == 'Complete') ...[
-                      TextButton(onPressed: exporting.contains(job['id']) || job['galleryUri'] != null ? null : () => exportJob(job, false), child: Text(job['galleryUri'] == null ? 'Save to gallery' : 'Saved to gallery')),
-                      TextButton(onPressed: exporting.contains(job['id']) ? null : () => exportJob(job, true), child: const Text('Share with attribution')),
+                      TextButton(
+                        onPressed:
+                            exporting.contains(job['id']) ||
+                                job['galleryUri'] != null
+                            ? null
+                            : () => exportJob(job, false),
+                        child: Text(
+                          job['galleryUri'] == null
+                              ? 'Save to gallery'
+                              : 'Saved to gallery',
+                        ),
+                      ),
+                      TextButton(
+                        onPressed: exporting.contains(job['id'])
+                            ? null
+                            : () => exportJob(job, true),
+                        child: const Text('Share with attribution'),
+                      ),
                     ],
                     if (!Platform.isAndroid && job['path'] != null)
                       TextButton(
