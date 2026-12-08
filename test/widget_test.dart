@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -95,83 +96,198 @@ class PagingEngine extends FakeEngine {
   final bool throwFailure;
   int secondPageAttempts = 0;
   @override
-  Future<Json> search(String query, String provider, int page, {
-    bool safeOnly = true, List<String> excludedTags = const [], String? requestId,
+  Future<Json> search(
+    String query,
+    String provider,
+    int page, {
+    bool safeOnly = true,
+    List<String> excludedTags = const [],
+    String? requestId,
   }) async {
     calls.add('$provider:$query:$page');
     final fail = provider == 'nasa' && page == 2 && secondPageAttempts++ == 0;
     if (fail && throwFailure) throw StateError('page2 unavailable');
     return {
-      'results': fail ? <Json>[] : [<String, dynamic>{
-        'provider': provider, 'id': '$page', 'title': '$provider page$page',
-        'source_url': 'https://example.org/$provider/$page',
-      }],
-      'errors': fail ? [<String, dynamic>{'provider': provider, 'message': 'page2 unavailable'}] : <Json>[],
-      'next_pages': fail ? <String, dynamic>{} : <String, dynamic>{provider: provider == 'openverse' && page == 1 ? 7 : page + 1},
+      'results': fail
+          ? <Json>[]
+          : [
+              <String, dynamic>{
+                'provider': provider,
+                'id': '$page',
+                'title': '$provider page$page',
+                'source_url': 'https://example.org/$provider/$page',
+              },
+            ],
+      'errors': fail
+          ? [
+              <String, dynamic>{
+                'provider': provider,
+                'message': 'page2 unavailable',
+              },
+            ]
+          : <Json>[],
+      'next_pages': fail
+          ? <String, dynamic>{}
+          : <String, dynamic>{
+              provider: provider == 'openverse' && page == 1 ? 7 : page + 1,
+            },
     };
+  }
+}
+
+class PendingDownloadEngine extends FakeEngine {
+  final jobs = <String, Completer<Json>>{};
+  final names = <String>[];
+  final roots = <String>[];
+  int active = 0;
+  int peak = 0;
+  @override
+  Future<Json> download(Json media, String directory, String filename, String jobId) {
+    active++;
+    if (active > peak) peak = active;
+    names.add(filename);
+    roots.add(directory);
+    final pending = Completer<Json>();
+    jobs[jobId] = pending;
+    return pending.future.whenComplete(() => active--);
   }
 }
 void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
-  for (final throwing in [false, true]) {
-    testWidgets('page2 ${throwing ? "exception" : "error"} retries exactly page2 and preserves other providers', (tester) async {
-      final engine = PagingEngine(throwFailure: throwing);
-      await tester.pumpWidget(ProviderScope(overrides: [engineProvider.overrideWithValue(engine)], child: const YasomiApp()));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Hybrid Search'));
-      await tester.pumpAndSettle();
-      await tester.enterText(find.byType(TextField), 'moon');
-      await tester.testTextInput.receiveAction(TextInputAction.search);
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Load more'));
-      await tester.pumpAndSettle();
-      expect(engine.calls, containsAll(['nasa:moon:2', 'openverse:moon:7']));
-      await tester.tap(find.text('Retry'));
-      await tester.pumpAndSettle();
-      expect(engine.calls.where((c) => c == 'nasa:moon:2').length, 2);
-      expect(engine.calls.where((c) => c == 'nasa:moon:1').length, 1);
-      expect(engine.calls.where((c) => c == 'openverse:moon:7').length, 1);
-      final rows = tester.widget<MediaGrid>(find.byType(MediaGrid).last).items;
-      expect(rows.any((r) => r['provider'] == 'openverse' && r['id'] == '7'), isTrue);
-      await tester.tap(find.text('Load more'));
-      await tester.pumpAndSettle();
-      expect(engine.calls, containsAll(['nasa:moon:3', 'openverse:moon:8']));
-      final count = engine.calls.length;
-      await tester.enterText(find.byType(TextField), 'unsubmitted draft');
-      await tester.pumpAndSettle();
-      expect(find.text('Load more'), findsNothing);
-      expect(find.byType(MediaGrid), findsNothing);
-      expect(engine.calls.length, count);
+  testWidgets('new queued downloads fill free workers without exceeding the configured limit', (tester) async {
+    SharedPreferences.setMockInitialValues({
+      'downloadConcurrency': 2, 'filenameTemplate': '{title}',
+      'downloadDirectory': Directory.systemTemp.path,
+      'favorites': List.generate(3, (i) => jsonEncode({
+        'provider': 'artic', 'id': '$i', 'title': 'Work $i',
+        'source_url': 'https://www.artic.edu/artworks/$i',
+        'original_url': 'https://images.example.org/$i.png',
+        'format': 'png', 'download_allowed': true,
+      })),
     });
-  }  testWidgets('pending preference hydration blocks interaction until privacy settings load', (tester) async {
-    SharedPreferences.setMockInitialValues({'privateSearch': true, 'queryHistory': ['preserved']});
-    final pending = Completer<SharedPreferences>();
-    final engine = FakeEngine();
-    await tester.pumpWidget(ProviderScope(overrides: [
-      engineProvider.overrideWithValue(engine),
-      preferencesProvider.overrideWith((ref) => pending.future),
-    ], child: const YasomiApp()));
-    await tester.pump(const Duration(milliseconds: 100));
-    expect(find.text('Loading local preferences…'), findsOneWidget);
-    expect(find.text('Hybrid Search'), findsNothing);
-    expect(engine.calls, isEmpty);
-    pending.complete(await SharedPreferences.getInstance());
+    final engine = PendingDownloadEngine();
+    await tester.pumpWidget(ProviderScope(overrides: [engineProvider.overrideWithValue(engine)], child: const YasomiApp()));
     await tester.pumpAndSettle();
-    expect(find.text('Hybrid Search'), findsOneWidget);
-    final prefs = await SharedPreferences.getInstance();
-    expect(prefs.getBool('privateSearch'), isTrue);
-    expect(prefs.getStringList('queryHistory'), ['preserved']);
-  });
-  testWidgets('damaged saved metadata stays untouched and cannot expose partial home state', (tester) async {
-    SharedPreferences.setMockInitialValues({'favorites': ['not-json'], 'privateSearch': false});
-    await tester.pumpWidget(ProviderScope(overrides: [engineProvider.overrideWithValue(FakeEngine())], child: const YasomiApp()));
+    await tester.tap(find.text('Favorites'));
     await tester.pumpAndSettle();
-    expect(find.text('Retry storage'), findsOneWidget);
-    expect(find.text('Hybrid Search'), findsNothing);
-    final prefs = await SharedPreferences.getInstance();
-    expect(prefs.getStringList('favorites'), ['not-json']);
-    expect(prefs.getBool('privateSearch'), isFalse);
-  });
+    for (var i = 0; i < 3; i++) {
+      await tester.tap(find.text('Work $i'));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('Download'));
+      await tester.tap(find.text('Download'));
+      await tester.pump();
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+    }
+    expect(engine.jobs.length, 2);
+    expect(engine.peak, 2);
+    engine.jobs.values.first.complete({'path': '/fixture/complete.png', 'bytes': 1, 'sha256': 'a' * 64});
+    await tester.pumpAndSettle();
+    expect(engine.jobs.length, 3);
+    expect(engine.peak, 2);
+    expect(engine.names.every((name) => name.startsWith('Work-') && name.endsWith('.png')), isTrue);
+    expect(engine.roots.toSet(), {Directory.systemTemp.path});
+    for (final pending in engine.jobs.values) {
+      if (!pending.isCompleted) pending.complete({'path': '/fixture/complete.png', 'bytes': 1, 'sha256': 'a' * 64});
+    }
+    await tester.pumpAndSettle();
+    final saved = jsonDecode((await SharedPreferences.getInstance()).getString('downloads')!) as List;
+    expect(saved.where((job) => job['status'] == 'Complete').length, 3);
+  });  for (final throwing in [false, true]) {
+    testWidgets(
+      'page2 ${throwing ? "exception" : "error"} retries exactly page2 and preserves other providers',
+      (tester) async {
+        final engine = PagingEngine(throwFailure: throwing);
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [engineProvider.overrideWithValue(engine)],
+            child: const YasomiApp(),
+          ),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Hybrid Search'));
+        await tester.pumpAndSettle();
+        await tester.enterText(find.byType(TextField), 'moon');
+        await tester.testTextInput.receiveAction(TextInputAction.search);
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Load more'));
+        await tester.pumpAndSettle();
+        expect(engine.calls, containsAll(['nasa:moon:2', 'openverse:moon:7']));
+        await tester.tap(find.text('Retry'));
+        await tester.pumpAndSettle();
+        expect(engine.calls.where((c) => c == 'nasa:moon:2').length, 2);
+        expect(engine.calls.where((c) => c == 'nasa:moon:1').length, 1);
+        expect(engine.calls.where((c) => c == 'openverse:moon:7').length, 1);
+        final rows = tester
+            .widget<MediaGrid>(find.byType(MediaGrid).last)
+            .items;
+        expect(
+          rows.any((r) => r['provider'] == 'openverse' && r['id'] == '7'),
+          isTrue,
+        );
+        await tester.tap(find.text('Load more'));
+        await tester.pumpAndSettle();
+        expect(engine.calls, containsAll(['nasa:moon:3', 'openverse:moon:8']));
+        final count = engine.calls.length;
+        await tester.enterText(find.byType(TextField), 'unsubmitted draft');
+        await tester.pumpAndSettle();
+        expect(find.text('Load more'), findsNothing);
+        expect(find.byType(MediaGrid), findsNothing);
+        expect(engine.calls.length, count);
+      },
+    );
+  }
+  testWidgets(
+    'pending preference hydration blocks interaction until privacy settings load',
+    (tester) async {
+      SharedPreferences.setMockInitialValues({
+        'privateSearch': true,
+        'queryHistory': ['preserved'],
+      });
+      final pending = Completer<SharedPreferences>();
+      final engine = FakeEngine();
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            engineProvider.overrideWithValue(engine),
+            preferencesProvider.overrideWith((ref) => pending.future),
+          ],
+          child: const YasomiApp(),
+        ),
+      );
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(find.text('Loading local preferences…'), findsOneWidget);
+      expect(find.text('Hybrid Search'), findsNothing);
+      expect(engine.calls, isEmpty);
+      pending.complete(await SharedPreferences.getInstance());
+      await tester.pumpAndSettle();
+      expect(find.text('Hybrid Search'), findsOneWidget);
+      final prefs = await SharedPreferences.getInstance();
+      expect(prefs.getBool('privateSearch'), isTrue);
+      expect(prefs.getStringList('queryHistory'), ['preserved']);
+    },
+  );
+  testWidgets(
+    'damaged saved metadata stays untouched and cannot expose partial home state',
+    (tester) async {
+      SharedPreferences.setMockInitialValues({
+        'favorites': ['not-json'],
+        'privateSearch': false,
+      });
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [engineProvider.overrideWithValue(FakeEngine())],
+          child: const YasomiApp(),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Retry storage'), findsOneWidget);
+      expect(find.text('Hybrid Search'), findsNothing);
+      final prefs = await SharedPreferences.getInstance();
+      expect(prefs.getStringList('favorites'), ['not-json']);
+      expect(prefs.getBool('privateSearch'), isFalse);
+    },
+  );
   test('remote URL boundary rejects local and executable schemes', () {
     expect(publicHttps('http://example.org/a'), isNull);
     expect(publicHttps('file:///etc/passwd'), isNull);

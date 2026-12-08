@@ -70,6 +70,8 @@ class _YasomiAppState extends ConsumerState<YasomiApp> {
   final List<Json> downloads = [];
   String? downloadDirectory;
   bool downloading = false;
+  int activeDownloadWorkers = 0;
+  int? activeDownloadLimit;
   final Map<String, Json> favorites = {};
   final Set<String> pinned = {};
   SharedPreferences? prefs;
@@ -300,18 +302,14 @@ class _YasomiAppState extends ConsumerState<YasomiApp> {
       downloads.insert(0, job);
     });
     await save();
-    if (!downloading) unawaited(runDownloads(engine));
+    unawaited(runDownloads(engine));
   }
 
   Future<void> runDownloads(Engine engine) async {
-    if (downloading) return;
-    downloading = true;
-    try {
-      Future<void> worker() async {
+    Future<void> worker() async {
+      try {
         while (mounted) {
-          final job = downloads
-              .where((j) => j['status'] == 'Queued')
-              .firstOrNull;
+          final job = downloads.where((j) => j['status'] == 'Queued').firstOrNull;
           if (job == null) break;
           setState(() => job['status'] = 'Downloading');
           Timer? poll;
@@ -322,56 +320,44 @@ class _YasomiAppState extends ConsumerState<YasomiApp> {
             }
             poll = Timer.periodic(const Duration(milliseconds: 500), (_) async {
               try {
-                final progress = await engine.downloadProgress(
-                  job['id'] as String,
-                );
+                final progress = await engine.downloadProgress(job['id'] as String);
                 if (mounted && job['status'] == 'Downloading') {
-                  setState(() {
-                    job['bytes'] = progress['bytes'] ?? job['bytes'];
-                    job['total'] = progress['total'];
-                  });
+                  setState(() { job['bytes'] = progress['bytes'] ?? job['bytes']; job['total'] = progress['total']; });
                 }
-              } catch (_) {
-                /* A stopped native worker is handled by the download result. */
-              }
+              } catch (_) { /* Completion handles a stopped native worker. */ }
             });
-            final receipt = await engine.download(
-              job['media'] as Json,
-              directory,
-              job['filename'] as String,
-              job['id'] as String,
-            );
+            final receipt = await engine.download(job['media'] as Json, directory, job['filename'] as String, job['id'] as String);
             if (mounted) {
-              setState(() {
-                job.addAll(receipt);
-                job['status'] = 'Complete';
-              });
+              setState(() { job.addAll(receipt); job['status'] = 'Complete'; });
             }
-          } catch (e) {
+          } catch (error) {
             if (mounted) {
-              setState(() {
-                job['status'] = job['status'] == 'Cancelling'
-                    ? 'Cancelled'
-                    : 'Failed';
-                job['error'] = e.toString();
-              });
+              setState(() { job['status'] = job['status'] == 'Cancelling' ? 'Cancelled' : 'Failed'; job['error'] = error.toString(); });
             }
           } finally {
             poll?.cancel();
             await save();
           }
         }
-      }
-
-      await Future.wait(List.generate(downloadConcurrency, (_) => worker()));
-    } finally {
-      downloading = false;
-      if (mounted && downloads.any((job) => job['status'] == 'Queued')) {
-        unawaited(runDownloads(engine));
+      } finally {
+        activeDownloadWorkers--;
+        downloading = activeDownloadWorkers > 0;
+        if (!downloading) activeDownloadLimit = null;
+        if (mounted && downloads.any((job) => job['status'] == 'Queued')) {
+          unawaited(runDownloads(engine));
+        }
       }
     }
+    activeDownloadLimit ??= downloadConcurrency;
+    final tasks = <Future<void>>[];
+    while (mounted && activeDownloadWorkers < activeDownloadLimit! && downloads.any((job) => job['status'] == 'Queued')) {
+      activeDownloadWorkers++;
+      downloading = true;
+      tasks.add(worker());
+    }
+    if (!downloading) activeDownloadLimit = null;
+    await Future.wait(tasks);
   }
-
   Future<void> cancelJob(Json job, Engine engine) async {
     if (job['status'] == 'Queued') {
       setState(() => job['status'] = 'Cancelled');
@@ -921,7 +907,9 @@ class _HomeState extends ConsumerState<_Home> {
               if (path != null) {
                 final chosen = path.trim();
                 if (chosen.isNotEmpty && !Directory(chosen).isAbsolute) {
-                  if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Choose an absolute directory, or leave empty for the default.')));
+                  if (context.mounted) {
+                    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Choose an absolute directory, or leave empty for the default.')));
+                  }
                   return;
                 }
                 widget.state.setState(
@@ -2887,11 +2875,15 @@ class _DownloadsPageState extends State<_DownloadsPage> {
         });
         await widget.state.save();
       }
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(
         result['status'] == 'share_required' ? result['message'] as String : share ? 'Android share chooser opened; source attribution is included.' : 'Saved to Pictures / Yasomi.',
-      )));
+        )));
+      }
     } catch (_) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Export failed. The private download is retained.')));
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Export failed. The private download is retained.')));
+      }
     } finally {
       exporting.remove(id);
       if (mounted) setState(() {});
@@ -2959,9 +2951,7 @@ class _DownloadsPageState extends State<_DownloadsPage> {
                         onPressed: () {
                           widget.state.setState(() => job['status'] = 'Queued');
                           setState(() {});
-                          if (!widget.state.downloading) {
-                            widget.state.runDownloads(widget.engine);
-                          }
+                          widget.state.runDownloads(widget.engine);
                         },
                         child: const Text('Retry'),
                       ),
