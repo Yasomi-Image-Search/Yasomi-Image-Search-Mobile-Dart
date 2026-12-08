@@ -114,6 +114,7 @@ jobs:
             client/docs/android-logcat.log
             client/docs/native-integration.log
             client/docs/live-integration.log
+            client/docs/android-export-integration.log
             client/docs/format.patch
       - working-directory: client
         run: git diff --exit-code -- lib test integration_test

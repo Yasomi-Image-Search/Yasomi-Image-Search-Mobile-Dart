@@ -60,3 +60,6 @@ kotlin {
 flutter {
     source = "../.."
 }
+
+// Latest stable Core compatible with this pinned API36 toolchain; 1.18+ requires36.1.
+dependencies { implementation("androidx.core:core:1.17.0") }

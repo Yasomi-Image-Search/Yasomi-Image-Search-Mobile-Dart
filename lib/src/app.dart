@@ -19,10 +19,16 @@ import 'accounts.dart';
 import 'preferences.dart';
 import 'filters.dart';
 import 'result_window.dart';
+import 'download_names.dart';
+import 'download_exports.dart';
 
 part 'benchmark.dart';
 
-class YasomiApp extends StatefulWidget {
+final preferencesProvider = FutureProvider<SharedPreferences>(
+  (ref) => SharedPreferences.getInstance(),
+);
+
+class YasomiApp extends ConsumerStatefulWidget {
   const YasomiApp({
     super.key,
     this.benchmarkOutput,
@@ -35,10 +41,10 @@ class YasomiApp extends StatefulWidget {
   final bool exitAfterBenchmark;
   final void Function(Json)? onBenchmarkComplete;
   @override
-  State<YasomiApp> createState() => _YasomiAppState();
+  ConsumerState<YasomiApp> createState() => _YasomiAppState();
 }
 
-class _YasomiAppState extends State<YasomiApp> {
+class _YasomiAppState extends ConsumerState<YasomiApp> {
   final _navigator = GlobalKey<NavigatorState>();
   final _capture = GlobalKey();
   void _updateBenchmarkState(VoidCallback change) => setState(change);
@@ -53,6 +59,10 @@ class _YasomiAppState extends State<YasomiApp> {
   int cardWidth = 260;
   final List<String> queryHistory = [];
   final Map<String, String> collectionCovers = {};
+  final Map<String, Set<String>> hybridPresets = {};
+  int downloadConcurrency = 2;
+  String filenameTemplate = defaultFilenameTemplate;
+  int downloadSequence = 0;
   final Set<String> hidden = {};
   final Map<String, Set<String>> collections = {};
   final List<String> providerOrder = [];
@@ -63,11 +73,12 @@ class _YasomiAppState extends State<YasomiApp> {
   final Map<String, Json> favorites = {};
   final Set<String> pinned = {};
   SharedPreferences? prefs;
+  late Future<void> preferenceReady;
   String? storageError;
   @override
   void initState() {
     super.initState();
-    load();
+    preferenceReady = load();
     if (widget.benchmarkOutput != null) {
       WidgetsBinding.instance.addPostFrameCallback(
         (_) => unawaited(_runBenchmark()),
@@ -77,7 +88,7 @@ class _YasomiAppState extends State<YasomiApp> {
 
   Future<void> load() async {
     try {
-      final loaded = await SharedPreferences.getInstance();
+      final loaded = await ref.read(preferencesProvider.future);
       final saved = (loaded.getStringList('favorites') ?? [])
           .map((s) => jsonDecode(s) as Json)
           .toList();
@@ -92,7 +103,9 @@ class _YasomiAppState extends State<YasomiApp> {
                 e.key.isEmpty ||
                 e.key.length > 120 ||
                 e.value is! List ||
-                (e.value as List).any((key) => key is! String),
+                (e.value as List).any(
+                  (key) => key is! String || key.length > 321,
+                ),
           )) {
         throw const FormatException('Invalid collections');
       }
@@ -122,38 +135,54 @@ class _YasomiAppState extends State<YasomiApp> {
           )) {
         throw const FormatException('Invalid collection covers');
       }
+      final settings = validatedPreferences({
+        for (final key in defaultPreferences.keys) key: loaded.get(key),
+        'hybridPresets': jsonDecode(loaded.getString('hybridPresets') ?? '{}'),
+      });
+      final history = (loaded.getStringList('queryHistory') ?? [])
+          .where((q) => q.isNotEmpty && q.length <= 256)
+          .take(100)
+          .toList();
+      final customDirectory = loaded.getString('downloadDirectory');
+      await ref
+          .read(engineProvider)
+          .configureCache(
+            (settings['cacheMiB'] as int) * 1024 * 1024,
+            settings['cacheTTL'] as int,
+          );
       if (!mounted) return;
       setState(() {
+        restorePreferences(settings);
         prefs = loaded;
-        performance = loaded.getBool('performance') ?? false;
-        safeOnly = loaded.getBool('safeOnly') ?? true;
-        reducedMotion = loaded.getBool('reducedMotion') ?? false;
-        lightTheme = loaded.getBool('lightTheme') ?? false;
-        accent = Color(loaded.getInt('accent') ?? 0xFFA78BFA);
-        cacheMiB = (loaded.getInt('cacheMiB') ?? 32).clamp(0, 512);
-        cacheTTL = (loaded.getInt('cacheTTL') ?? 300).clamp(0, 86400);
-        privateSearch = loaded.getBool('privateSearch') ?? true;
-        cardWidth = (loaded.getInt('cardWidth') ?? 260).clamp(160, 480);
-        queryHistory.addAll(
-          (loaded.getStringList('queryHistory') ?? [])
-              .where((q) => q.isNotEmpty && q.length <= 256)
-              .take(100),
-        );
-        collectionCovers.addAll(savedCovers.cast<String, String>());
-        hidden.addAll(loaded.getStringList('hidden') ?? []);
-        providerOrder.addAll(loaded.getStringList('providerOrder') ?? []);
-        blockedTags.addAll(loaded.getStringList('blockedTags') ?? []);
-        downloadDirectory = loaded.getString('downloadDirectory');
-        for (final entry in groups.entries) {
-          collections[entry.key] = (entry.value as List).cast<String>().toSet();
-        }
-        downloads.addAll(savedJobs);
+        storageError = null;
+        queryHistory
+          ..clear()
+          ..addAll(history);
+        collectionCovers
+          ..clear()
+          ..addAll(savedCovers.cast<String, String>());
+        downloadDirectory =
+            Platform.isAndroid || customDirectory?.trim().isEmpty == true
+            ? null
+            : customDirectory;
+        collections
+          ..clear()
+          ..addAll(
+            groups.map(
+              (name, ids) =>
+                  MapEntry(name, (ids as List).cast<String>().toSet()),
+            ),
+          );
+        downloads
+          ..clear()
+          ..addAll(savedJobs);
         for (final job in downloads) {
-          if (job['status'] == 'Downloading' || job['status'] == 'Queued') {
+          job['media'] = publicLibraryRecord(job['media'] as Json)!;
+          if (['Downloading', 'Queued', 'Cancelling'].contains(job['status'])) {
             job['status'] = 'Interrupted';
           }
         }
-        pinned.addAll(loaded.getStringList('pinned') ?? []);
+        favorites.clear();
         for (final item in saved) {
           favorites['${item['provider']}:${item['id']}'] = publicLibraryRecord(
             item,
@@ -180,6 +209,14 @@ class _YasomiAppState extends State<YasomiApp> {
       await prefs?.setInt('cacheTTL', cacheTTL);
       await prefs?.setBool('privateSearch', privateSearch);
       await prefs?.setInt('cardWidth', cardWidth);
+      await prefs?.setInt('downloadConcurrency', downloadConcurrency);
+      await prefs?.setString('filenameTemplate', filenameTemplate);
+      await prefs?.setString(
+        'hybridPresets',
+        jsonEncode(
+          hybridPresets.map((name, ids) => MapEntry(name, ids.toList())),
+        ),
+      );
       await prefs?.setStringList('queryHistory', queryHistory);
       await prefs?.setString('collectionCovers', jsonEncode(collectionCovers));
       await prefs?.setStringList('hidden', hidden.toList());
@@ -194,6 +231,8 @@ class _YasomiAppState extends State<YasomiApp> {
       await prefs?.setString('downloads', jsonEncode(downloads));
       if (downloadDirectory != null) {
         await prefs?.setString('downloadDirectory', downloadDirectory!);
+      } else {
+        await prefs?.remove('downloadDirectory');
       }
       await prefs?.setStringList('pinned', pinned.toList());
       await prefs?.setStringList(
@@ -221,7 +260,11 @@ class _YasomiAppState extends State<YasomiApp> {
   }
 
   Future<void> queueDownload(Json media, Engine engine) async {
-    if (media['download_allowed'] != true || media['provider'] == 'giphy') {
+    await preferenceReady;
+    if (!mounted || prefs == null) return;
+    if (!permittedLibraryMedia(media) ||
+        media['download_allowed'] != true ||
+        media['provider'] == 'giphy') {
       return;
     }
     if (downloads.length >= 200) {
@@ -239,29 +282,19 @@ class _YasomiAppState extends State<YasomiApp> {
       }
       downloads.remove(terminal);
     }
-    final id = DateTime.now().microsecondsSinceEpoch.toString();
-    final rawExtension = Uri.tryParse(media['original_url'] as String? ?? '')
-        ?.path
-        .split('.')
-        .last
-        .toLowerCase();
-    final extension =
-        ['jpg', 'jpeg', 'png', 'gif', 'webp'].contains(rawExtension)
-        ? rawExtension!
-        : 'jpg';
-    final provider = (media['provider'] as String).replaceAll(
-      RegExp(r'[^a-zA-Z0-9_-]'),
-      '_',
+    final id = '${DateTime.now().microsecondsSinceEpoch}-${downloadSequence++}';
+    final filename = downloadFilename(
+      media,
+      filenameTemplate,
+      DateTime.now(),
+      id,
     );
-    final name = (media['id'] as String)
-        .replaceAll(RegExp(r'[^a-zA-Z0-9_-]'), '_')
-        .substring(0, (media['id'] as String).length.clamp(0, 60));
     final job = <String, dynamic>{
       'id': id,
-      'media': media,
+      'media': publicLibraryRecord(media)!,
       'status': 'Queued',
       'bytes': 0,
-      'filename': '$provider-$name-$id.$extension',
+      'filename': filename,
     };
     setState(() {
       downloads.insert(0, job);
@@ -271,63 +304,71 @@ class _YasomiAppState extends State<YasomiApp> {
   }
 
   Future<void> runDownloads(Engine engine) async {
+    if (downloading) return;
     downloading = true;
     try {
-      while (mounted) {
-        final job = downloads.where((j) => j['status'] == 'Queued').firstOrNull;
-        if (job == null) break;
-        setState(() => job['status'] = 'Downloading');
-        Timer? poll;
-        try {
-          final directory =
-              downloadDirectory ??
-              '${(await getApplicationDocumentsDirectory()).path}${Platform.pathSeparator}Yasomi';
-          if (job['status'] == 'Cancelling') {
-            throw StateError('Download cancelled');
-          }
-          poll = Timer.periodic(const Duration(milliseconds: 500), (_) async {
-            try {
-              final progress = await engine.downloadProgress(
-                job['id'] as String,
-              );
-              if (mounted && job['status'] == 'Downloading') {
-                setState(() {
-                  job['bytes'] = progress['bytes'] ?? job['bytes'];
-                  job['total'] = progress['total'];
-                });
-              }
-            } catch (_) {
-              /* A stopped native worker is handled by the download result. */
+      Future<void> worker() async {
+        while (mounted) {
+          final job = downloads
+              .where((j) => j['status'] == 'Queued')
+              .firstOrNull;
+          if (job == null) break;
+          setState(() => job['status'] = 'Downloading');
+          Timer? poll;
+          try {
+            final directory = await downloadRoot();
+            if (job['status'] == 'Cancelling') {
+              throw StateError('Download cancelled');
             }
-          });
-          final receipt = await engine.download(
-            job['media'] as Json,
-            directory,
-            job['filename'] as String,
-            job['id'] as String,
-          );
-          if (mounted) {
-            setState(() {
-              job.addAll(receipt);
-              job['status'] = 'Complete';
+            poll = Timer.periodic(const Duration(milliseconds: 500), (_) async {
+              try {
+                final progress = await engine.downloadProgress(
+                  job['id'] as String,
+                );
+                if (mounted && job['status'] == 'Downloading') {
+                  setState(() {
+                    job['bytes'] = progress['bytes'] ?? job['bytes'];
+                    job['total'] = progress['total'];
+                  });
+                }
+              } catch (_) {
+                /* A stopped native worker is handled by the download result. */
+              }
             });
+            final receipt = await engine.download(
+              job['media'] as Json,
+              directory,
+              job['filename'] as String,
+              job['id'] as String,
+            );
+            if (mounted) {
+              setState(() {
+                job.addAll(receipt);
+                job['status'] = 'Complete';
+              });
+            }
+          } catch (e) {
+            if (mounted) {
+              setState(() {
+                job['status'] = job['status'] == 'Cancelling'
+                    ? 'Cancelled'
+                    : 'Failed';
+                job['error'] = e.toString();
+              });
+            }
+          } finally {
+            poll?.cancel();
+            await save();
           }
-        } catch (e) {
-          if (mounted) {
-            setState(() {
-              job['status'] = job['status'] == 'Cancelling'
-                  ? 'Cancelled'
-                  : 'Failed';
-              job['error'] = e.toString();
-            });
-          }
-        } finally {
-          poll?.cancel();
-          await save();
         }
       }
+
+      await Future.wait(List.generate(downloadConcurrency, (_) => worker()));
     } finally {
       downloading = false;
+      if (mounted && downloads.any((job) => job['status'] == 'Queued')) {
+        unawaited(runDownloads(engine));
+      }
     }
   }
 
@@ -339,6 +380,27 @@ class _YasomiAppState extends State<YasomiApp> {
       await engine.cancelDownload(job['id'] as String);
     }
     await save();
+  }
+
+  Future<String> downloadRoot() async {
+    if (Platform.isAndroid) {
+      return '${(await getApplicationDocumentsDirectory()).path}${Platform.pathSeparator}Yasomi';
+    }
+    final custom = downloadDirectory;
+    if (custom != null) {
+      if (!Directory(custom).isAbsolute) {
+        throw const FormatException('Choose an absolute download directory.');
+      }
+      return custom;
+    }
+    Directory? root;
+    try {
+      root = await getDownloadsDirectory();
+    } on MissingPluginException {
+      /* Documents is the explicit fallback. */
+    }
+    root ??= await getApplicationDocumentsDirectory();
+    return '${root.path}${Platform.pathSeparator}Yasomi';
   }
 
   Future<String?> askText(
@@ -419,6 +481,11 @@ class _YasomiAppState extends State<YasomiApp> {
     'cacheMiB': cacheMiB,
     'cacheTTL': cacheTTL,
     'cardWidth': cardWidth,
+    'downloadConcurrency': downloadConcurrency,
+    'filenameTemplate': filenameTemplate,
+    'hybridPresets': hybridPresets.map(
+      (name, ids) => MapEntry(name, ids.toList()),
+    ),
   };
 
   void restorePreferences(Json input) {
@@ -432,6 +499,16 @@ class _YasomiAppState extends State<YasomiApp> {
     cacheMiB = p['cacheMiB'] as int;
     cacheTTL = p['cacheTTL'] as int;
     cardWidth = p['cardWidth'] as int;
+    downloadConcurrency = p['downloadConcurrency'] as int;
+    filenameTemplate = p['filenameTemplate'] as String;
+    hybridPresets
+      ..clear()
+      ..addAll(
+        (p['hybridPresets'] as Map).map(
+          (name, ids) =>
+              MapEntry(name as String, (ids as List).cast<String>().toSet()),
+        ),
+      );
     hidden
       ..clear()
       ..addAll((p['hidden'] as List).cast<String>());
@@ -458,6 +535,7 @@ class _YasomiAppState extends State<YasomiApp> {
 
   Future<String> exportPreferences() async {
     final root = await getApplicationDocumentsDirectory();
+    await root.create(recursive: true);
     final file = File(
       '${root.path}${Platform.pathSeparator}yasomi-preferences-${DateTime.now().millisecondsSinceEpoch}.json',
     );
@@ -473,6 +551,7 @@ class _YasomiAppState extends State<YasomiApp> {
 
   Future<String> exportLibrary({Directory? destination}) async {
     final root = destination ?? await getApplicationDocumentsDirectory();
+    await root.create(recursive: true);
     final file = File(
       '${root.path}${Platform.pathSeparator}yasomi-backup-${DateTime.now().millisecondsSinceEpoch}.json',
     );
@@ -598,7 +677,31 @@ class _YasomiAppState extends State<YasomiApp> {
         child: child!,
       ),
     ),
-    home: _Home(state: this),
+    home: prefs != null
+        ? _Home(state: this)
+        : Scaffold(
+            body: Center(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (storageError == null) const CircularProgressIndicator(),
+                  Padding(
+                    padding: const EdgeInsets.all(24),
+                    child: Text(storageError ?? 'Loading local preferences…'),
+                  ),
+                  if (storageError != null)
+                    FilledButton(
+                      onPressed: () {
+                        ref.invalidate(preferencesProvider);
+                        setState(() => storageError = null);
+                        preferenceReady = load();
+                      },
+                      child: const Text('Retry storage'),
+                    ),
+                ],
+              ),
+            ),
+          ),
   );
 }
 
@@ -803,11 +906,11 @@ class _HomeState extends ConsumerState<_Home> {
               MaterialPageRoute<void>(builder: (_) => const AccountManager()),
             ),
           ),
-          ListTile(
+          if (!Platform.isAndroid) ListTile(
             title: const Text('Download directory'),
             subtitle: Text(
               widget.state.downloadDirectory ??
-                  'Application documents / Yasomi',
+                  'Downloads / Yasomi (Documents fallback)',
             ),
             onTap: () async {
               final path = await widget.state.askText(
@@ -815,9 +918,14 @@ class _HomeState extends ConsumerState<_Home> {
                 'Download directory',
                 initial: widget.state.downloadDirectory ?? '',
               );
-              if (path != null && path.isNotEmpty) {
+              if (path != null) {
+                final chosen = path.trim();
+                if (chosen.isNotEmpty && !Directory(chosen).isAbsolute) {
+                  if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Choose an absolute directory, or leave empty for the default.')));
+                  return;
+                }
                 widget.state.setState(
-                  () => widget.state.downloadDirectory = path,
+                  () => widget.state.downloadDirectory = chosen.isEmpty ? null : chosen,
                 );
                 widget.state.save();
               }
@@ -992,6 +1100,51 @@ class _HomeState extends ConsumerState<_Home> {
               ),
               onChangeEnd: (_) => widget.state.save(),
             ),
+          ),
+          ListTile(
+            title: const Text('Concurrent downloads'),
+            subtitle: const Text(
+              '1–4 workers; changes apply when the next queued batch starts',
+            ),
+            trailing: DropdownButton<int>(
+              value: widget.state.downloadConcurrency,
+              items: [1, 2, 3, 4]
+                  .map((n) => DropdownMenuItem(value: n, child: Text('$n')))
+                  .toList(),
+              onChanged: (value) {
+                if (value == null) return;
+                widget.state.setState(
+                  () => widget.state.downloadConcurrency = value,
+                );
+                widget.state.save();
+              },
+            ),
+          ),
+          ListTile(
+            title: const Text('Download filename template'),
+            subtitle: Text(
+              '${widget.state.filenameTemplate}\nA unique job suffix and supported image extension are always added.',
+            ),
+            onTap: () async {
+              final input = await widget.state.askText(
+                context,
+                'Filename template',
+                initial: widget.state.filenameTemplate,
+              );
+              if (input == null || !context.mounted) return;
+              try {
+                final pattern = validatedFilenameTemplate(input);
+                widget.state.setState(
+                  () => widget.state.filenameTemplate = pattern,
+                );
+                await widget.state.save();
+              } on FormatException catch (error) {
+                if (context.mounted) {
+                  ScaffoldMessenger.of(context)
+                      .showSnackBar(SnackBar(content: Text(error.message)));
+                }
+              }
+            },
           ),
           ListTile(
             title: const Text('Export preferences'),
@@ -1401,6 +1554,7 @@ class _SearchPageState extends ConsumerState<_SearchPage> {
   final List<Json> items = [];
   final List<Json> rendered = [];
   String ordering = 'balanced';
+  String? selectedPreset;
   Json filters = {};
   String presentation = 'masonry';
   int presentationGeneration = 0;
@@ -1408,6 +1562,7 @@ class _SearchPageState extends ConsumerState<_SearchPage> {
   int releasedRecords = 0;
   final Map<String, String> errors = {};
   final Map<String, int> next = {};
+  final Map<String, int> failedPages = {};
   late Set<String> selected;
   late Engine engine;
   final Set<String> activeRequests = {};
@@ -1429,6 +1584,7 @@ class _SearchPageState extends ConsumerState<_SearchPage> {
         return;
       }
       setState(() {
+        errors.remove('presentation');
         rendered.clear();
         rendered.addAll(
           groups.map(
@@ -1451,6 +1607,111 @@ class _SearchPageState extends ConsumerState<_SearchPage> {
     }
   }
 
+  void chooseSources(Set<String> ids) {
+    generation++;
+    cancelRequests();
+    setState(() {
+      selected = ids;
+      items.clear(); rendered.clear(); errors.clear(); next.clear(); failedPages.clear();
+      fetchedRecords = 0; releasedRecords = 0; loading = false;
+    });
+  }
+
+  Widget presetControls(BuildContext context) {
+    final available = widget.providers
+        .where((p) => p['search'] == true)
+        .map((p) => p['id'] as String)
+        .toSet();
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 16),
+      child: Wrap(
+        spacing: 8,
+        runSpacing: 4,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          SizedBox(
+            width: 220,
+            child: DropdownButton<String>(
+              isExpanded: true,
+              value: selectedPreset,
+              hint: const Text('Provider preset'),
+              items: widget.state.hybridPresets.entries
+                  .map(
+                    (entry) => DropdownMenuItem(
+                      value: entry.key,
+                      enabled: entry.value.intersection(available).isNotEmpty,
+                      child: Text(
+                        entry.key,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                  )
+                  .toList(),
+              onChanged: (name) {
+                if (name == null) return;
+                final ids = widget.state.hybridPresets[name]!.intersection(
+                  available,
+                );
+                if (ids.isEmpty) return;
+                selectedPreset = name;
+                chooseSources(ids);
+                if (query.text.trim().isNotEmpty) unawaited(search());
+              },
+            ),
+          ),
+          TextButton.icon(
+            icon: const Icon(Icons.bookmark_add_outlined),
+            label: const Text('Save preset'),
+            onPressed: selected.isEmpty
+                ? null
+                : () async {
+                    final name = await widget.state.askText(
+                      context,
+                      'Provider preset name',
+                      initial: selectedPreset ?? '',
+                    );
+                    if (name == null || !context.mounted) return;
+                    if (name.isEmpty ||
+                        name.length > 80 ||
+                        (!widget.state.hybridPresets.containsKey(name) &&
+                            widget.state.hybridPresets.length >= 24)) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(
+                          content: Text(
+                            'Use a name up to80 characters; at most24 presets are retained.',
+                          ),
+                        ),
+                      );
+                      return;
+                    }
+                    widget.state.setState(
+                      () => widget.state.hybridPresets[name] = Set<String>.of(
+                        selected,
+                      ),
+                    );
+                    setState(() => selectedPreset = name);
+                    await widget.state.save();
+                  },
+          ),
+          IconButton(
+            tooltip: 'Delete selected preset',
+            icon: const Icon(Icons.delete_outline),
+            onPressed: selectedPreset == null
+                ? null
+                : () {
+                    widget.state.setState(
+                      () => widget.state.hybridPresets.remove(selectedPreset),
+                    );
+                    setState(() => selectedPreset = null);
+                    widget.state.save();
+                  },
+          ),
+        ],
+      ),
+    );
+  }
+
   @override
   void initState() {
     super.initState();
@@ -1470,6 +1731,7 @@ class _SearchPageState extends ConsumerState<_SearchPage> {
   }
 
   Future<void> search({bool more = false, String? retry}) async {
+    if (retry == 'presentation') { await refreshPresentation(generation); return; }
     if (query.text.trim().isEmpty || selected.isEmpty) return;
     cancelRequests();
     final id = ++generation;
@@ -1483,23 +1745,25 @@ class _SearchPageState extends ConsumerState<_SearchPage> {
         rendered.clear();
         errors.clear();
         next.clear();
+        failedPages.clear();
         fetchedRecords = 0;
         releasedRecords = 0;
       }
     });
     final queue = (retry == null ? selected.toList() : [retry])
-        .where((p) => !more || next.containsKey(p))
+        .where((p) => !more || (next.containsKey(p) && !failedPages.containsKey(p)))
         .toList();
     Future<void> worker() async {
       while (queue.isNotEmpty && mounted && generation == id) {
         final provider = queue.removeAt(0);
+        final requestedPage = more ? next[provider]! : retry != null ? failedPages[provider] ?? 1 : 1;
         final requestId = '${identityHashCode(this)}-$id-$provider';
         activeRequests.add(requestId);
         try {
           final response = await engine.search(
             text,
             provider,
-            more ? next[provider]! : 1,
+            requestedPage,
             safeOnly: widget.state.safeOnly,
             excludedTags: widget.state.blockedTags,
             requestId: requestId,
@@ -1521,14 +1785,20 @@ class _SearchPageState extends ConsumerState<_SearchPage> {
             for (final error in (response['errors'] as List).cast<Json>()) {
               errors[error['provider'] as String] = error['message'] as String;
             }
-            next.remove(provider);
-            final page = (response['next_pages'] as Json)[provider];
-            if (page is int) next[provider] = page;
+            final failed = (response['errors'] as List).cast<Json>().any((e) => e['provider'] == provider);
+            if (failed) {
+              failedPages[provider] = requestedPage;
+            } else {
+              failedPages.remove(provider);
+              next.remove(provider);
+              final page = (response['next_pages'] as Json)[provider];
+              if (page is int) next[provider] = page;
+            }
           });
           await refreshPresentation(id);
         } catch (e) {
           if (mounted && id == generation) {
-            setState(() => errors[provider] = e.toString());
+            setState(() { errors[provider] = e.toString(); failedPages[provider] = requestedPage; });
           }
         } finally {
           activeRequests.remove(requestId);
@@ -1565,6 +1835,7 @@ class _SearchPageState extends ConsumerState<_SearchPage> {
                 rendered.clear();
                 errors.clear();
                 next.clear();
+                failedPages.clear();
               });
             },
             textInputAction: TextInputAction.search,
@@ -1580,7 +1851,8 @@ class _SearchPageState extends ConsumerState<_SearchPage> {
             ),
           ),
         ),
-        if (widget.providers.length > 1)
+        if (widget.providers.length > 1 &&
+            MediaQuery.viewInsetsOf(context).bottom == 0)
           SizedBox(
             height: 52,
             child: ListView(
@@ -1592,27 +1864,26 @@ class _SearchPageState extends ConsumerState<_SearchPage> {
                       child: FilterChip(
                         label: Text(p['name'] as String),
                         selected: selected.contains(p['id']),
-                        onSelected: (on) => setState(() {
-                          generation++;
-                          cancelRequests();
-                          items.clear();
-                          rendered.clear();
-                          errors.clear();
-                          next.clear();
-                          loading = false;
+                        onSelected: (on) {
+                          final ids = Set<String>.of(selected);
                           if (on) {
-                            selected.add(p['id'] as String);
+                            ids.add(p['id'] as String);
                           } else {
-                            selected.remove(p['id']);
+                            ids.remove(p['id']);
                           }
-                        }),
+                          selectedPreset = null;
+                          chooseSources(ids);
+                        },
                       ),
                     ),
                   )
                   .toList(),
             ),
           ),
-        if (selected.isNotEmpty)
+        if (widget.providers.length > 1 &&
+            MediaQuery.viewInsetsOf(context).bottom == 0)
+          presetControls(context),
+        if (selected.isNotEmpty && MediaQuery.viewInsetsOf(context).bottom == 0)
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16),
             child: Wrap(
@@ -1736,17 +2007,30 @@ class _SearchPageState extends ConsumerState<_SearchPage> {
             ),
           ),
         if (loading) const LinearProgressIndicator(),
-        ...errors.entries.map(
-          (e) => ListTile(
-            dense: true,
-            leading: const Icon(Icons.error_outline),
-            title: Text('${e.key}: ${e.value}', maxLines: 2),
-            trailing: TextButton(
-              onPressed: loading ? null : () => search(retry: e.key),
-              child: const Text('Retry'),
+        if (errors.isNotEmpty)
+          ConstrainedBox(
+            constraints: BoxConstraints(
+              maxHeight: MediaQuery.sizeOf(context).height * 0.15,
+            ),
+            child: ListView(
+              shrinkWrap: true,
+              children: errors.entries
+                  .map(
+                    (entry) => ListTile(
+                      dense: true,
+                      leading: const Icon(Icons.error_outline),
+                      title: Text('${entry.key}: ${entry.value}', maxLines: 2),
+                      trailing: TextButton(
+                        onPressed: loading
+                            ? null
+                            : () => search(retry: entry.key),
+                        child: const Text('Retry'),
+                      ),
+                    ),
+                  )
+                  .toList(),
             ),
           ),
-        ),
         if (selected.isNotEmpty)
           Expanded(
             child: items.isEmpty
@@ -1761,7 +2045,7 @@ class _SearchPageState extends ConsumerState<_SearchPage> {
                     onNotification: (event) {
                       if (event.metrics.extentAfter < 600 &&
                           !loading &&
-                          next.isNotEmpty) {
+                          next.keys.any((p) => !failedPages.containsKey(p))) {
                         search(more: true);
                       }
                       return false;
@@ -1791,7 +2075,7 @@ class _SearchPageState extends ConsumerState<_SearchPage> {
                           ),
                   ),
           ),
-        if (next.isNotEmpty)
+        if (next.keys.any((p) => !failedPages.containsKey(p)))
           Padding(
             padding: const EdgeInsets.all(12),
             child: FilledButton(
@@ -2588,14 +2872,39 @@ class _DownloadsPage extends StatefulWidget {
 }
 
 class _DownloadsPageState extends State<_DownloadsPage> {
+  final exporting = <String>{};
+  Future<void> exportJob(Json job, bool share) async {
+    final id = job['id'] as String;
+    if (!exporting.add(id)) return;
+    setState(() {});
+    try {
+      final result = await AndroidDownloadExports().export(job, share: share);
+      if (!mounted) return;
+      if (result['status'] == 'saved') {
+        widget.state.setState(() {
+          job['galleryUri'] = result['uri'];
+          job['exportStatus'] = 'Saved to Pictures / Yasomi';
+        });
+        await widget.state.save();
+      }
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(
+        result['status'] == 'share_required' ? result['message'] as String : share ? 'Android share chooser opened; source attribution is included.' : 'Saved to Pictures / Yasomi.',
+      )));
+    } catch (_) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Export failed. The private download is retained.')));
+    } finally {
+      exporting.remove(id);
+      if (mounted) setState(() {});
+    }
+  }
   @override
   Widget build(BuildContext context) => ListView(
     padding: const EdgeInsets.all(20),
     children: [
       Text('Downloads', style: Theme.of(context).textTheme.headlineMedium),
       const SizedBox(height: 12),
-      const Text(
-        'Files are verified before completion. One download at a time; original source permissions apply.',
+      Text(
+        'Files are verified before completion. Up to ${widget.state.downloadConcurrency} workers per batch; original source permissions apply.',
       ),
       if (widget.state.downloads.isEmpty)
         const Padding(
@@ -2623,6 +2932,8 @@ class _DownloadsPageState extends State<_DownloadsPage> {
                         : null,
                   ),
                 if (job['path'] != null) SelectableText(job['path'] as String),
+                if (job['exportStatus'] is String) Text(job['exportStatus'] as String),
+                if (job['media'] is Json) Text('${(job['media'] as Json)['author'] ?? 'Creator not supplied'} · ${(job['media'] as Json)['license'] ?? 'License not supplied'}'),
                 if (job['error'] != null)
                   Text(
                     job['error'] as String,
@@ -2654,7 +2965,11 @@ class _DownloadsPageState extends State<_DownloadsPage> {
                         },
                         child: const Text('Retry'),
                       ),
-                    if (job['path'] != null)
+                    if (Platform.isAndroid && job['status'] == 'Complete') ...[
+                      TextButton(onPressed: exporting.contains(job['id']) || job['galleryUri'] != null ? null : () => exportJob(job, false), child: Text(job['galleryUri'] == null ? 'Save to gallery' : 'Saved to gallery')),
+                      TextButton(onPressed: exporting.contains(job['id']) ? null : () => exportJob(job, true), child: const Text('Share with attribution')),
+                    ],
+                    if (!Platform.isAndroid && job['path'] != null)
                       TextButton(
                         onPressed: () => Clipboard.setData(
                           ClipboardData(text: job['path'] as String),

@@ -1,4 +1,5 @@
 import 'engine.dart';
+import 'download_names.dart';
 
 const defaultPreferences = <String, dynamic>{
   'performance': false,
@@ -10,6 +11,9 @@ const defaultPreferences = <String, dynamic>{
   'cacheMiB': 32,
   'cacheTTL': 300,
   'cardWidth': 260,
+  'downloadConcurrency': 2,
+  'filenameTemplate': defaultFilenameTemplate,
+  'hybridPresets': <String, List<String>>{},
   'hidden': <String>[],
   'pinned': <String>[],
   'providerOrder': <String>[],
@@ -32,6 +36,7 @@ Json validatedPreferences(Json input) {
     ('cacheMiB', 0, 512),
     ('cacheTTL', 0, 86400),
     ('cardWidth', 160, 480),
+    ('downloadConcurrency', 1, 4),
   ]) {
     if (input[name] is int) {
       result[name] = (input[name] as int).clamp(minimum, maximum);
@@ -59,6 +64,36 @@ Json validatedPreferences(Json input) {
         .take(256)
         .toSet()
         .toList();
+  }
+  final pattern = input['filenameTemplate'];
+  if (pattern is String) {
+    try {
+      result['filenameTemplate'] = validatedFilenameTemplate(pattern);
+    } on FormatException {
+      /* Keep the safe default. */
+    }
+  }
+  final presets = input['hybridPresets'];
+  if (presets is Map) {
+    final accepted = <String, List<String>>{};
+    for (final entry in presets.entries.take(24)) {
+      if (entry.key is! String ||
+          (entry.key as String).trim().isEmpty ||
+          (entry.key as String).length > 80 ||
+          entry.value is! List) {
+        continue;
+      }
+      final ids = (entry.value as List)
+          .whereType<String>()
+          .where((s) => RegExp(r'^[a-z0-9_-]{1,64}$').hasMatch(s))
+          .take(64)
+          .toSet()
+          .toList();
+      if (ids.isNotEmpty) {
+        accepted[entry.key as String] = ids;
+      }
+    }
+    result['hybridPresets'] = accepted;
   }
   return result;
 }

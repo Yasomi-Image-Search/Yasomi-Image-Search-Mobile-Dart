@@ -7,6 +7,7 @@ use yasomi_engine::CancellationToken;
 
 struct DownloadJob {
     token: CancellationToken,
+    started: bool,
     bytes: u64,
     total: Option<u64>,
 }
@@ -99,55 +100,72 @@ pub async fn present_results_json(request: String) -> Result<String, String> {
         .map_err(|_| "presentation worker stopped")?
 }
 
+#[frb(sync)]
+pub fn register_download_job(job_id: String) -> Result<(), String> {
+    if job_id.is_empty() || job_id.len() > 128 {
+        return Err("invalid download job".into());
+    }
+    let mut jobs = jobs().lock().map_err(|_| "download state unavailable")?;
+    if jobs.len() >= 16 || jobs.contains_key(&job_id) {
+        return Err("too many pending downloads".into());
+    }
+    jobs.insert(
+        job_id,
+        DownloadJob {
+            token: CancellationToken::new(),
+            started: false,
+            bytes: 0,
+            total: None,
+        },
+    );
+    Ok(())
+}
+
 pub async fn download_json(
     media: String,
     directory: String,
     filename: String,
     job_id: String,
 ) -> Result<String, String> {
-    if job_id.is_empty() || job_id.len() > 128 || media.len() > 131_072 {
-        return Err("invalid download request".into());
-    }
-    let media: yasomi_engine::Media =
-        serde_json::from_str(&media).map_err(|_| "invalid media metadata")?;
-    let token = CancellationToken::new();
-    {
+    let token = {
         let mut jobs = jobs().lock().map_err(|_| "download state unavailable")?;
-        if jobs.len() >= 16 || jobs.contains_key(&job_id) {
-            return Err("too many active downloads".into());
+        let job = jobs.get_mut(&job_id).ok_or("unknown download job")?;
+        if job.started {
+            return Err("download job already started".into());
         }
-        jobs.insert(
-            job_id.clone(),
-            DownloadJob {
-                token: token.clone(),
-                bytes: 0,
-                total: None,
-            },
-        );
-    }
-    let result = yasomi_engine::download::download(
-        &media,
-        std::path::Path::new(&directory),
-        &filename,
-        &token,
-        |bytes, total| {
-            if let Ok(mut jobs) = jobs().lock() {
-                if let Some(job) = jobs.get_mut(&job_id) {
-                    job.bytes = bytes;
-                    job.total = total;
+        job.started = true;
+        job.token.clone()
+    };
+    let result = async {
+        if token.is_cancelled() {
+            return Err("download cancelled".to_string());
+        }
+        if media.len() > 131_072 {
+            return Err("invalid download request".into());
+        }
+        let media: yasomi_engine::Media = serde_json::from_str(&media)
+            .map_err(|_| "invalid media metadata".to_string())?;
+        let receipt = yasomi_engine::download::download(
+            &media, std::path::Path::new(&directory), &filename, &token,
+            |bytes, total| {
+                if let Ok(mut jobs) = jobs().lock() {
+                    if let Some(job) = jobs.get_mut(&job_id) {
+                        job.bytes = bytes;
+                        job.total = total;
+                    }
                 }
-            }
-        },
-    )
-    .await;
+            },
+        ).await.map_err(|e| e.to_string())?;
+        Ok(serde_json::json!({"path": receipt.path.to_string_lossy(), "bytes": receipt.bytes, "sha256": receipt.sha256}).to_string())
+    }.await;
     if let Ok(mut jobs) = jobs().lock() {
         jobs.remove(&job_id);
     }
-    let receipt = result.map_err(|e| e.to_string())?;
-    Ok(serde_json::json!({"path": receipt.path.to_string_lossy(), "bytes": receipt.bytes, "sha256": receipt.sha256}).to_string())
+    result
 }
 
-pub async fn cancel_download(job_id: String) -> bool {
+#[frb(sync)]
+pub fn cancel_download(job_id: String) -> bool {
     if let Ok(jobs) = jobs().lock() {
         if let Some(job) = jobs.get(&job_id) {
             job.token.cancel();
@@ -156,7 +174,6 @@ pub async fn cancel_download(job_id: String) -> bool {
     }
     false
 }
-
 pub async fn download_progress(job_id: String) -> String {
     if let Ok(jobs) = jobs().lock() {
         if let Some(job) = jobs.get(&job_id) {
@@ -174,50 +191,82 @@ pub async fn search_json(request: String) -> Result<String, String> {
     yasomi_engine::api::search_json(request).await
 }
 
-fn searches() -> &'static Mutex<HashMap<String, CancellationToken>> {
-    static SEARCHES: OnceLock<Mutex<HashMap<String, CancellationToken>>> = OnceLock::new();
+struct SearchJob {
+    token: CancellationToken,
+    started: bool,
+}
+fn searches() -> &'static Mutex<HashMap<String, SearchJob>> {
+    static SEARCHES: OnceLock<Mutex<HashMap<String, SearchJob>>> = OnceLock::new();
     SEARCHES.get_or_init(|| Mutex::new(HashMap::new()))
 }
+#[frb(sync)]
+pub fn register_search_job(job_id: String) -> Result<(), String> {
+    if job_id.is_empty() || job_id.len() > 128 {
+        return Err("invalid search job".into());
+    }
+    let mut active = searches().lock().map_err(|_| "search state unavailable")?;
+    if active.len() >= 32 || active.contains_key(&job_id) {
+        return Err("too many pending searches".into());
+    }
+    active.insert(
+        job_id,
+        SearchJob {
+            token: CancellationToken::new(),
+            started: false,
+        },
+    );
+    Ok(())
+}
 pub async fn search_cancellable_json(request: String, job_id: String) -> Result<String, String> {
-    static ENGINE: OnceLock<yasomi_engine::Engine> = OnceLock::new();
-    if request.len() > 32768 || job_id.is_empty() || job_id.len() > 128 {
-        return Err("invalid search request".into());
-    }
-    let request: yasomi_engine::SearchRequest =
-        serde_json::from_str(&request).map_err(|_| "invalid search request")?;
-    let engine = match ENGINE.get() {
-        Some(engine) => engine,
-        None => {
-            let engine = yasomi_engine::Engine::new().map_err(|e| e.to_string())?;
-            let _ = ENGINE.set(engine);
-            ENGINE.get().expect("engine initialized")
-        }
-    };
-    let token = CancellationToken::new();
-    {
+    let token = {
         let mut active = searches().lock().map_err(|_| "search state unavailable")?;
-        if active.len() >= 32 || active.contains_key(&job_id) {
-            return Err("too many pending searches".into());
+        let job = active.get_mut(&job_id).ok_or("unknown search job")?;
+        if job.started {
+            return Err("search job already started".into());
         }
-        active.insert(job_id.clone(), token.clone());
+        job.started = true;
+        job.token.clone()
+    };
+    let result = async {
+        if token.is_cancelled() {
+            return Err("search cancelled".to_string());
+        }
+        if request.len() > 32768 {
+            return Err("invalid search request".into());
+        }
+        let request: yasomi_engine::SearchRequest =
+            serde_json::from_str(&request).map_err(|_| "invalid search request".to_string())?;
+        static ENGINE: OnceLock<yasomi_engine::Engine> = OnceLock::new();
+        let engine = match ENGINE.get() {
+            Some(engine) => engine,
+            None => {
+                let engine = yasomi_engine::Engine::new().map_err(|e| e.to_string())?;
+                let _ = ENGINE.set(engine);
+                ENGINE.get().expect("engine initialized")
+            }
+        };
+        let response = engine
+            .search(request, token)
+            .await
+            .map_err(|e| e.to_string())?;
+        serde_json::to_string(&response).map_err(|_| "invalid search response".to_string())
     }
-    let result = engine.search(request, token).await;
+    .await;
     if let Ok(mut active) = searches().lock() {
         active.remove(&job_id);
     }
-    serde_json::to_string(&result.map_err(|e| e.to_string())?)
-        .map_err(|_| "invalid search response".into())
+    result
 }
-pub async fn cancel_search(job_id: String) -> bool {
+#[frb(sync)]
+pub fn cancel_search(job_id: String) -> bool {
     if let Ok(active) = searches().lock() {
-        if let Some(token) = active.get(&job_id) {
-            token.cancel();
+        if let Some(job) = active.get(&job_id) {
+            job.token.cancel();
             return true;
         }
     }
     false
 }
-
 #[frb(init)]
 pub fn init_app() {
     flutter_rust_bridge::setup_default_user_utils();
@@ -226,6 +275,40 @@ pub fn init_app() {
 #[cfg(test)]
 mod media_tests {
     use super::*;
+    #[tokio::test(flavor = "current_thread")]
+    async fn cancellation_before_worker_start_releases_search_without_parsing_or_network() {
+        let job = "unit-delayed-search".to_string();
+        register_search_job(job.clone()).unwrap();
+        assert!(register_search_job(job.clone()).is_err());
+        assert!(cancel_search(job.clone()));
+        tokio::task::yield_now().await;
+        let error =
+            search_cancellable_json("invalid request must never be parsed".into(), job.clone())
+                .await
+                .unwrap_err();
+        assert_eq!(error, "search cancelled");
+        assert!(!cancel_search(job.clone()));
+        assert!(!searches().lock().unwrap().contains_key(&job));
+    }
+    #[tokio::test(flavor = "current_thread")]
+    async fn cancellation_before_worker_start_releases_download_without_parsing_or_network() {
+        let job = "unit-delayed-download".to_string();
+        register_download_job(job.clone()).unwrap();
+        assert!(register_download_job(job.clone()).is_err());
+        assert!(cancel_download(job.clone()));
+        tokio::task::yield_now().await;
+        let error = download_json(
+            "invalid metadata must never be parsed".into(),
+            String::new(),
+            "unused.jpg".into(),
+            job.clone(),
+        )
+        .await
+        .unwrap_err();
+        assert_eq!(error, "download cancelled");
+        assert!(!cancel_download(job.clone()));
+        assert!(!jobs().lock().unwrap().contains_key(&job));
+    }
     #[tokio::test(flavor = "current_thread")]
     async fn cancellation_releases_registered_media_without_fetch() {
         let job = "unit-cancelled-preview".to_string();

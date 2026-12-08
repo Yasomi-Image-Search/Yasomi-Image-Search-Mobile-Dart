@@ -2,7 +2,6 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 
 import 'rust/api/simple.dart' as native;
 import 'rust/frb_generated.dart';
@@ -223,11 +222,6 @@ final providersProvider = FutureProvider<List<Json>>(
 class NativeEngine implements Engine {
   static Future<void> initialize() async {
     await RustLib.init();
-    final prefs = await SharedPreferences.getInstance();
-    await native.configureMediaCache(
-      bytes: (prefs.getInt('cacheMiB') ?? 32).clamp(0, 512) * 1024 * 1024,
-      ttlSeconds: (prefs.getInt('cacheTTL') ?? 300).clamp(0, 86400),
-    );
     await NativeEngine().providers();
   }
 
@@ -247,22 +241,27 @@ class NativeEngine implements Engine {
     bool safeOnly = true,
     List<String> excludedTags = const [],
     String? requestId,
-  }) async => jsonDecode(
-    await native.searchCancellableJson(
-      jobId: requestId ?? DateTime.now().microsecondsSinceEpoch.toString(),
-      request: jsonEncode({
-        'protocol_version': 1,
-        'query': query,
-        'providers': [provider],
-        'page': page,
-        'safe_only': safeOnly,
-        'excluded_tags': excludedTags,
-      }),
-    ),
-  ) as Json;
+  }) => (() {
+    final job =
+        requestId ??
+        'search-${DateTime.now().microsecondsSinceEpoch}-${_searchSequence++}';
+    final request = jsonEncode({
+      'protocol_version': 1,
+      'query': query,
+      'providers': [provider],
+      'page': page,
+      'safe_only': safeOnly,
+      'excluded_tags': excludedTags,
+    });
+    native.registerSearchJob(jobId: job);
+    return native
+        .searchCancellableJson(jobId: job, request: request)
+        .then((response) => jsonDecode(response) as Json);
+  })();
+  static int _searchSequence = 0;
   @override
   Future<void> cancelSearch(String requestId) async {
-    await native.cancelSearch(jobId: requestId);
+    native.cancelSearch(jobId: requestId);
   }
 
   @override
@@ -321,17 +320,21 @@ class NativeEngine implements Engine {
     String directory,
     String filename,
     String jobId,
-  ) async => jsonDecode(
-    await native.downloadJson(
-      media: jsonEncode(media),
-      directory: directory,
-      filename: filename,
-      jobId: jobId,
-    ),
-  ) as Json;
+  ) => (() {
+    final encoded = jsonEncode(media);
+    native.registerDownloadJob(jobId: jobId);
+    return native
+        .downloadJson(
+          media: encoded,
+          directory: directory,
+          filename: filename,
+          jobId: jobId,
+        )
+        .then((response) => jsonDecode(response) as Json);
+  })();
   @override
   Future<void> cancelDownload(String jobId) async {
-    await native.cancelDownload(jobId: jobId);
+    native.cancelDownload(jobId: jobId);
   }
 
   @override

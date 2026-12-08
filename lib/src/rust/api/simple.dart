@@ -8,7 +8,7 @@ import '../frb_generated.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
 // These functions are ignored because they are not marked as `pub`: `jobs`, `media_jobs`, `searches`
-// These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `DownloadJob`
+// These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `DownloadJob`, `SearchJob`
 
 void registerMediaJob({required String jobId}) =>
     RustLib.instance.api.crateApiSimpleRegisterMediaJob(jobId: jobId);
@@ -50,6 +50,9 @@ Future<void> clearMediaCache() =>
 Future<String> presentResultsJson({required String request}) =>
     RustLib.instance.api.crateApiSimplePresentResultsJson(request: request);
 
+void registerDownloadJob({required String jobId}) =>
+    RustLib.instance.api.crateApiSimpleRegisterDownloadJob(jobId: jobId);
+
 Future<String> downloadJson({
   required String media,
   required String directory,
@@ -62,7 +65,7 @@ Future<String> downloadJson({
   jobId: jobId,
 );
 
-Future<bool> cancelDownload({required String jobId}) =>
+bool cancelDownload({required String jobId}) =>
     RustLib.instance.api.crateApiSimpleCancelDownload(jobId: jobId);
 
 Future<String> downloadProgress({required String jobId}) =>
@@ -74,6 +77,9 @@ Future<String> providersJson() =>
 Future<String> searchJson({required String request}) =>
     RustLib.instance.api.crateApiSimpleSearchJson(request: request);
 
+void registerSearchJob({required String jobId}) =>
+    RustLib.instance.api.crateApiSimpleRegisterSearchJob(jobId: jobId);
+
 Future<String> searchCancellableJson({
   required String request,
   required String jobId,
@@ -82,5 +88,5 @@ Future<String> searchCancellableJson({
   jobId: jobId,
 );
 
-Future<bool> cancelSearch({required String jobId}) =>
+bool cancelSearch({required String jobId}) =>
     RustLib.instance.api.crateApiSimpleCancelSearch(jobId: jobId);
