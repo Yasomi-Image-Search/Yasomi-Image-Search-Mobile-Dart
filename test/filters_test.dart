@@ -10,7 +10,7 @@ void main() {
       '${han}a',
     );
     expect(
-      () => localFilterInput({'author_contains': '${han}漢'}),
+      () => localFilterInput({'author_contains': '$han漢'}),
       throwsFormatException,
     );
     expect(
