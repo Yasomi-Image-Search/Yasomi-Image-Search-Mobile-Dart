@@ -34,7 +34,7 @@ class AndroidDownloadExports {
     ) ?? {});
     if (!share && result['status'] == 'share_required') return result;
     final uri = Uri.tryParse(result['uri'] as String? ?? '');
-    if (uri?.scheme != 'content' || uri!.authority.isEmpty ||
+    if (uri == null || uri.scheme != 'content' || uri.authority.isEmpty ||
         result['status'] != (share ? 'chooser_launched' : 'saved')) {
       throw const FormatException('Android did not confirm the requested export.');
     }

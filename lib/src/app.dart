@@ -1629,7 +1629,7 @@ class _SearchPageState extends ConsumerState<_SearchPage> {
                       value: entry.key,
                       enabled: entry.value.intersection(available).isNotEmpty,
                       child: Text(
-                        entry.key,
+                        '${entry.key} · ${entry.value.intersection(available).length}/${entry.value.length} available',
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                       ),
@@ -1667,7 +1667,7 @@ class _SearchPageState extends ConsumerState<_SearchPage> {
                       ScaffoldMessenger.of(context).showSnackBar(
                         const SnackBar(
                           content: Text(
-                            'Use a name up to80 characters; at most24 presets are retained.',
+                            'Use a name up to 80 characters; at most 24 presets are retained.',
                           ),
                         ),
                       );

@@ -10,7 +10,7 @@ String validatedFilenameTemplate(String pattern) {
       pattern.length > 120 ||
       _unsafeFilename.hasMatch(pattern)) {
     throw const FormatException(
-      'Use a filename template up to120 characters without path separators or control characters.',
+      'Use a filename template up to 120 characters without path separators or control characters.',
     );
   }
   final remainder = pattern.replaceAll(
