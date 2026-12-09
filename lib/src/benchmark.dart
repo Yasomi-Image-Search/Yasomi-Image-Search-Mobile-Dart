@@ -114,7 +114,7 @@ extension _NativeWorkflowBenchmark on _YasomiAppState {
       unawaited(
         _navigator.currentState!.push<void>(
           MaterialPageRoute(
-            builder: (_) => Scaffold(
+            builder: (context) => Scaffold(
               appBar: AppBar(
                 title: const Text('Openverse · moon · live workflow'),
               ),
@@ -122,6 +122,8 @@ extension _NativeWorkflowBenchmark on _YasomiAppState {
                 key: searchMedia,
                 items: rows,
                 favorite: favorite,
+                collection: (item) => addToCollection(context, item),
+                download: (item) => queueDownload(item, engine),
                 saved: favorites.keys.toSet(),
                 cardWidth: cardWidth,
               ),
@@ -134,8 +136,14 @@ extension _NativeWorkflowBenchmark on _YasomiAppState {
       unawaited(
         _navigator.currentState!.push<void>(
           MaterialPageRoute(
-            builder: (_) =>
-                MediaViewer(key: viewerMedia, item: first, gallery: results),
+            builder: (context) => MediaViewer(
+              key: viewerMedia,
+              item: first,
+              gallery: results,
+              favorite: favorite,
+              collection: (item) => addToCollection(context, item),
+              download: (item) => queueDownload(item, engine),
+            ),
           ),
         ),
       );

@@ -15,6 +15,7 @@ import 'package:flutter_staggered_grid_view/flutter_staggered_grid_view.dart';
 
 import 'engine.dart';
 import 'media.dart';
+import 'post_images.dart';
 import 'branding.dart';
 import 'accounts.dart';
 import 'preferences.dart';
@@ -2414,6 +2415,7 @@ class MediaGrid extends StatelessWidget {
                         builder: (_) => MediaViewer(
                           item: item,
                           gallery: List<Json>.unmodifiable(items),
+                          favorite: favorite,
                           collection: collection,
                           download: download,
                         ),
@@ -2499,12 +2501,14 @@ class MediaViewer extends StatefulWidget {
   const MediaViewer({
     super.key,
     required this.item,
+    this.favorite,
     this.collection,
     this.download,
     this.gallery = const [],
   });
   final Json item;
   final List<Json> gallery;
+  final void Function(Json)? favorite;
   final void Function(Json)? collection;
   final void Function(Json)? download;
   @override
@@ -2513,6 +2517,11 @@ class MediaViewer extends StatefulWidget {
 
 class _MediaViewerState extends State<MediaViewer> {
   late int index;
+  int postIndex = 0;
+  Json get currentItem =>
+      widget.gallery.isEmpty ? widget.item : widget.gallery[index];
+  static bool sameItem(Json a, Json b) =>
+      a['provider'] == b['provider'] && a['id'] == b['id'];
   bool fullscreen = false;
   final focus = FocusNode();
   @override
@@ -2544,26 +2553,74 @@ class _MediaViewerState extends State<MediaViewer> {
     }
   }
 
+  @override
+  void didUpdateWidget(covariant MediaViewer oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final oldItem =
+        oldWidget.gallery.isEmpty || index >= oldWidget.gallery.length
+        ? oldWidget.item
+        : oldWidget.gallery[index];
+    final oldImages = postImageUrls(oldItem);
+    final oldUrl = postIndex < oldImages.length ? oldImages[postIndex] : null;
+    final changedRoot = !sameItem(oldWidget.item, widget.item);
+    final target = changedRoot ? widget.item : oldItem;
+    index = widget.gallery.indexWhere(
+      (candidate) => sameItem(candidate, target),
+    );
+    if (index < 0) index = 0;
+    final images = postImageUrls(currentItem);
+    final nextPost = changedRoot || oldUrl == null
+        ? -1
+        : images.indexOf(oldUrl);
+    postIndex = nextPost < 0 ? 0 : nextPost;
+  }
+
   void move(int delta) {
     if (widget.gallery.isEmpty) return;
     final next = index + delta;
-    if (next >= 0 && next < widget.gallery.length) setState(() => index = next);
+    if (next >= 0 && next < widget.gallery.length) {
+      setState(() {
+        index = next;
+        postIndex = 0;
+      });
+    }
+  }
+
+  void movePost(int delta) {
+    final next = postIndex + delta;
+    if (next >= 0 && next < postImageUrls(currentItem).length) {
+      setState(() => postIndex = next);
+    }
   }
 
   @override
   Widget build(BuildContext context) {
-    final item = widget.gallery.isEmpty ? widget.item : widget.gallery[index];
+    final item = currentItem;
+    final favorite = widget.favorite;
     final collection = widget.collection;
     final download = widget.download;
-    final image = publicHttps(
-      item['original_url'] as String? ?? item['preview_url'] as String?,
-    );
+    final images = postImageUrls(item);
+    final imageUrl = images.isEmpty ? null : images[postIndex];
+    final image = imageUrl == null ? null : publicHttps(imageUrl);
+    final selectedMedia = imageUrl == null
+        ? item
+        : postImageDownloadMedia(item, imageUrl);
     final source = publicHttps(item['source_url'] as String?);
     return Focus(
       focusNode: focus,
       autofocus: true,
       onKeyEvent: (_, event) {
         if (event is! KeyDownEvent) return KeyEventResult.ignored;
+        if (images.length > 1 &&
+            event.logicalKey == LogicalKeyboardKey.pageDown) {
+          movePost(1);
+          return KeyEventResult.handled;
+        }
+        if (images.length > 1 &&
+            event.logicalKey == LogicalKeyboardKey.pageUp) {
+          movePost(-1);
+          return KeyEventResult.handled;
+        }
         if (event.logicalKey == LogicalKeyboardKey.arrowRight) {
           move(1);
           return KeyEventResult.handled;
@@ -2625,10 +2682,42 @@ class _MediaViewerState extends State<MediaViewer> {
               ),
         body: Column(
           children: [
+            if (images.length > 1)
+              Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  IconButton(
+                    key: const ValueKey('previous-post-image'),
+                    tooltip: 'Previous post image (PageUp)',
+                    onPressed: postIndex > 0 ? () => movePost(-1) : null,
+                    icon: const Icon(Icons.navigate_before),
+                  ),
+                  Flexible(
+                    child: Text(
+                      'Post image ${postIndex + 1} of ${images.length}',
+                      key: const ValueKey('post-image-position'),
+                      textAlign: TextAlign.center,
+                    ),
+                  ),
+                  IconButton(
+                    key: const ValueKey('next-post-image'),
+                    tooltip: 'Next post image (PageDown)',
+                    onPressed: postIndex + 1 < images.length
+                        ? () => movePost(1)
+                        : null,
+                    icon: const Icon(Icons.navigate_next),
+                  ),
+                ],
+              ),
             Expanded(
               child: image == null
                   ? const Center(child: Text('No permitted image URL'))
                   : InteractiveViewer(
+                      key: ValueKey((
+                        item['provider'],
+                        item['id'],
+                        image.toString(),
+                      )),
                       minScale: 0.5,
                       maxScale: 8,
                       child: Center(
@@ -2662,8 +2751,11 @@ class _MediaViewerState extends State<MediaViewer> {
                             overflow: TextOverflow.ellipsis,
                             textAlign: TextAlign.center,
                           ),
-                        if (item['width'] != null && item['height'] != null)
-                          Text('${item['width']} × ${item['height']}'),
+                        if (selectedMedia['width'] != null &&
+                            selectedMedia['height'] != null)
+                          Text(
+                            '${selectedMedia['width']} × ${selectedMedia['height']}',
+                          ),
                         if (item['tags'] is List &&
                             (item['tags'] as List).isNotEmpty)
                           Text(
@@ -2706,6 +2798,12 @@ class _MediaViewerState extends State<MediaViewer> {
                         Wrap(
                           spacing: 12,
                           children: [
+                            if (favorite != null && permittedLibraryMedia(item))
+                              TextButton.icon(
+                                onPressed: () => favorite(item),
+                                icon: const Icon(Icons.favorite_border),
+                                label: const Text('Toggle favorite'),
+                              ),
                             if (collection != null &&
                                 permittedLibraryMedia(item))
                               TextButton.icon(
@@ -2716,10 +2814,14 @@ class _MediaViewerState extends State<MediaViewer> {
                                 label: const Text('Collection'),
                               ),
                             if (download != null &&
-                                item['download_allowed'] == true)
+                                selectedMedia['download_allowed'] == true &&
+                                publicHttps(
+                                      selectedMedia['original_url'] as String?,
+                                    ) !=
+                                    null)
                               TextButton.icon(
                                 onPressed: () {
-                                  download(item);
+                                  download(selectedMedia);
                                   ScaffoldMessenger.of(context).showSnackBar(
                                     const SnackBar(
                                       content: Text('Added to download queue'),
@@ -3049,8 +3151,10 @@ class _DownloadsPageState extends State<_DownloadsPage> {
     setState(() {});
     try {
       final result = await AndroidDownloadExports().export(job, share: share);
-      if (!mounted) return;
-      if (result['status'] == 'saved') {
+      // Publication belongs to app-owned history even if this page was left.
+      // A deliberately cleared history entry must not be recreated.
+      if (result['status'] == 'saved' && widget.state.mounted &&
+          widget.state.downloads.any((entry) => identical(entry, job))) {
         widget.state.setState(() {
           job['galleryUri'] = result['uri'];
           job['exportStatus'] = 'Saved to Pictures / Yasomi';
