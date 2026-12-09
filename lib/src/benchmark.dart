@@ -185,11 +185,16 @@ extension _NativeWorkflowBenchmark on _YasomiAppState {
         final before = await downloaded.readAsBytes();
         var duplicateRejected = false;
         try {
-          await engine.download(downloadable, downloaded.parent.path,
-            downloaded.uri.pathSegments.last, 'duplicate-${DateTime.now().microsecondsSinceEpoch}');
+          await engine.download(
+            downloadable,
+            downloaded.parent.path,
+            downloaded.uri.pathSegments.last,
+            'duplicate-${DateTime.now().microsecondsSinceEpoch}',
+          );
         } catch (error) {
           final message = error.toString();
-          if (!message.contains('publish completed file') || !message.contains('os error 17')) {
+          if (!message.contains('publish completed file') ||
+              !message.contains('os error 17')) {
             rethrow;
           }
           duplicateRejected = true;
@@ -202,7 +207,10 @@ extension _NativeWorkflowBenchmark on _YasomiAppState {
         var unchanged = before.length == after.length;
         if (unchanged) {
           for (var index = 0; index < before.length; index++) {
-            if (before[index] != after[index]) { unchanged = false; break; }
+            if (before[index] != after[index]) {
+              unchanged = false;
+              break;
+            }
           }
         }
         if (!unchanged) {
