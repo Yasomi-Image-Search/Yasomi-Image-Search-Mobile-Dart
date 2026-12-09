@@ -189,14 +189,25 @@ extension _NativeWorkflowBenchmark on _YasomiAppState {
             downloaded.uri.pathSegments.last, 'duplicate-${DateTime.now().microsecondsSinceEpoch}');
         } catch (error) {
           final message = error.toString();
-          if (!message.contains('publish completed file') || !message.contains('os error 17')) rethrow;
+          if (!message.contains('publish completed file') || !message.contains('os error 17')) {
+            rethrow;
+          }
           duplicateRejected = true;
           metrics['duplicate_error'] = message;
         }
-        if (!duplicateRejected) throw StateError('Existing download was overwritten');
+        if (!duplicateRejected) {
+          throw StateError('Existing download was overwritten');
+        }
         final after = await downloaded.readAsBytes();
-        if (before.length != after.length || List<int>.generate(before.length, (i) => i)
-            .any((i) => before[i] != after[i])) throw StateError('Existing download bytes changed');
+        var unchanged = before.length == after.length;
+        if (unchanged) {
+          for (var index = 0; index < before.length; index++) {
+            if (before[index] != after[index]) { unchanged = false; break; }
+          }
+        }
+        if (!unchanged) {
+          throw StateError('Existing download bytes changed');
+        }
         metrics['duplicate_preserved'] = true;
       }
       metrics.addAll({

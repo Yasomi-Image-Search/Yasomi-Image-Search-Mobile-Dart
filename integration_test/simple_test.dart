@@ -79,9 +79,15 @@ void main() {
       final cancelledFile = File('${cancelRoot.path}/$cancelId.jpg');
       native.registerDownloadJob(jobId: cancelId);
       expect(native.cancelDownload(jobId: cancelId), true);
-      await expectLater(native.downloadJson(media: jsonEncode(media('artic', 'cancel-fixture', 1200)),
-        directory: cancelRoot.path, filename: '$cancelId.jpg', jobId: cancelId),
-        throwsA(contains('download cancelled')));
+      await expectLater(
+        native.downloadJson(
+          media: jsonEncode(media('artic', 'cancel-fixture', 1200)),
+          directory: cancelRoot.path,
+          filename: '$cancelId.jpg',
+          jobId: cancelId,
+        ),
+        throwsA(contains('download cancelled')),
+      );
       expect(await cancelledFile.exists(), false);
       expect(providers.where((p) => p['search'] == true).length, 11);
       expect(
