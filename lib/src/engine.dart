@@ -8,6 +8,29 @@ import 'rust/frb_generated.dart';
 
 typedef Json = Map<String, dynamic>;
 
+const _mediaFields = {
+  'provider',
+  'id',
+  'title',
+  'source_url',
+  'description',
+  'author',
+  'author_url',
+  'preview_url',
+  'original_url',
+  'license',
+  'attribution',
+  'published_at',
+  'width',
+  'height',
+  'format',
+  'media_type',
+  'file_size',
+  'tags',
+  'rating',
+  'download_allowed',
+};
+
 final _publicMetadataProviders = <String>{
   'openverse',
   'nasa',
@@ -46,20 +69,37 @@ bool permittedLibraryMedia(Json item) {
     return false;
   }
   if (item['source_url'] is! String ||
+      (item['source_url'] as String).length > 4096 ||
       publicHttps(item['source_url'] as String) == null) {
     return false;
   }
-  for (final key in [
-    'description',
-    'author',
-    'author_url',
-    'preview_url',
-    'original_url',
-    'license',
-    'attribution',
-    'published_at',
+  for (final (key, maximum) in [
+    ('description', 65536),
+    ('attribution', 65536),
+    ('author', 4096),
+    ('author_url', 4096),
+    ('preview_url', 4096),
+    ('original_url', 4096),
+    ('license', 4096),
+    ('published_at', 128),
+    ('format', 128),
+    ('media_type', 128),
+    ('rating', 128),
   ]) {
-    if (item[key] != null && item[key] is! String) return false;
+    final value = item[key];
+    if (value != null && (value is! String || value.length > maximum)) {
+      return false;
+    }
+  }
+  final size = item['file_size'];
+  if (size != null && (size is! int || size < 0 || size > 0x7fffffffffffffff)) {
+    return false;
+  }
+  if (item['download_allowed'] != null && item['download_allowed'] is! bool) {
+    return false;
+  }
+  if (item['metadata'] != null && item['metadata'] is! Map) {
+    return false;
   }
   for (final key in ['width', 'height']) {
     if (item[key] != null &&
@@ -82,34 +122,10 @@ bool permittedLibraryMedia(Json item) {
 // Persist only the public media schema. Provider-specific objects and credentials
 // never belong in library backups, including nested duplicate source records.
 Json? publicLibraryRecord(Json item) {
-  if (!permittedLibraryMedia(item)) return null;
-  const fields = {
-    'provider',
-    'id',
-    'title',
-    'source_url',
-    'description',
-    'author',
-    'author_url',
-    'preview_url',
-    'original_url',
-    'license',
-    'attribution',
-    'published_at',
-    'width',
-    'height',
-    'format',
-    'media_type',
-    'file_size',
-    'tags',
-    'rating',
-    'download_allowed',
-  };
-  final record = <String, dynamic>{
-    for (final entry in item.entries)
-      if (fields.contains(entry.key)) entry.key: entry.value,
-    'metadata': publicRecordMetadata(item['metadata']),
-  };
+  if (!permittedLibraryMedia(item)) {
+    return null;
+  }
+  final record = _plainPublicMedia(item);
   final sources = item['_sources'];
   if (sources is List) {
     record['_sources'] = sources
@@ -121,8 +137,32 @@ Json? publicLibraryRecord(Json item) {
   return record;
 }
 
+Json _plainPublicMedia(Json item) => {
+  for (final name in _mediaFields)
+    if (item.containsKey(name)) name: item[name],
+  'metadata': publicRecordMetadata(item['metadata']),
+};
+
+const maxNativeDownloadMediaBytes = 128 * 1024;
+
+/// The selected file's provenance travels to Rust; UI/library groups stay local.
+Json selectedDownloadMedia(Json item) {
+  if (!permittedLibraryMedia(item) || item['download_allowed'] != true) {
+    throw const FormatException('This source does not permit image downloads');
+  }
+  final selected = _plainPublicMedia(item);
+  if (utf8.encode(jsonEncode(selected)).length > maxNativeDownloadMediaBytes) {
+    throw const FormatException(
+      'Selected download metadata exceeds 128 KiB; no download was queued',
+    );
+  }
+  return selected;
+}
+
 Json publicRecordMetadata(dynamic value) {
-  if (value is! Map) return {};
+  if (value is! Map) {
+    return {};
+  }
   final kept = <String, dynamic>{};
   for (final name in [
     'artwork_date',
@@ -321,7 +361,7 @@ class NativeEngine implements Engine {
     String filename,
     String jobId,
   ) => (() {
-    final encoded = jsonEncode(media);
+    final encoded = jsonEncode(selectedDownloadMedia(media));
     native.registerDownloadJob(jobId: jobId);
     return native
         .downloadJson(
