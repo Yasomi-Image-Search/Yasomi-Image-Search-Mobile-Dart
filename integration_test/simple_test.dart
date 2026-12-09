@@ -1,6 +1,7 @@
 import 'package:flutter/widgets.dart';
 
 import 'dart:io';
+import 'dart:convert';
 import 'dart:ui' as ui;
 
 import 'package:flutter/rendering.dart';
@@ -9,6 +10,7 @@ import 'package:yasomi_mobile/src/credentials.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:yasomi_mobile/src/engine.dart';
+import 'package:yasomi_mobile/src/rust/api/simple.dart' as native;
 import 'package:yasomi_mobile/src/app.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -72,6 +74,15 @@ void main() {
         ),
         isEmpty,
       );
+      final cancelRoot = await getApplicationDocumentsDirectory();
+      final cancelId = 'native-cancel-${DateTime.now().microsecondsSinceEpoch}';
+      final cancelledFile = File('${cancelRoot.path}/$cancelId.jpg');
+      native.registerDownloadJob(jobId: cancelId);
+      expect(native.cancelDownload(jobId: cancelId), true);
+      await expectLater(native.downloadJson(media: jsonEncode(media('artic', 'cancel-fixture', 1200)),
+        directory: cancelRoot.path, filename: '$cancelId.jpg', jobId: cancelId),
+        throwsA(contains('download cancelled')));
+      expect(await cancelledFile.exists(), false);
       expect(providers.where((p) => p['search'] == true).length, 11);
       expect(
         providers.any((p) => p['id'] == 'lemmy' && p['search'] == true),

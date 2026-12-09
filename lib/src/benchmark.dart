@@ -181,6 +181,24 @@ extension _NativeWorkflowBenchmark on _YasomiAppState {
       if (!await downloaded.exists() || await downloaded.length() == 0) {
         throw StateError('Downloaded file missing');
       }
+      if (Platform.isAndroid) {
+        final before = await downloaded.readAsBytes();
+        var duplicateRejected = false;
+        try {
+          await engine.download(downloadable, downloaded.parent.path,
+            downloaded.uri.pathSegments.last, 'duplicate-${DateTime.now().microsecondsSinceEpoch}');
+        } catch (error) {
+          final message = error.toString();
+          if (!message.contains('publish completed file') || !message.contains('os error 17')) rethrow;
+          duplicateRejected = true;
+          metrics['duplicate_error'] = message;
+        }
+        if (!duplicateRejected) throw StateError('Existing download was overwritten');
+        final after = await downloaded.readAsBytes();
+        if (before.length != after.length || List<int>.generate(before.length, (i) => i)
+            .any((i) => before[i] != after[i])) throw StateError('Existing download bytes changed');
+        metrics['duplicate_preserved'] = true;
+      }
       metrics.addAll({
         'download_ms': downloadWatch.elapsedMilliseconds,
         'download_bytes': await downloaded.length(),

@@ -43,6 +43,7 @@ void main() {
       );
       expect(result?['success'], isTrue, reason: result?['error'] as String?);
       expect(result?['results'], 20);
+      if (Platform.isAndroid) expect(result?['duplicate_preserved'], true);
       expect(result?['favorite_persisted'], isTrue);
       expect(result?['collection_restored'], isTrue);
       expect(result?['history_persisted'], isTrue);

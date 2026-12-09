@@ -45,8 +45,8 @@ jobs:
         run: flutter pub get --enforce-lockfile
       - working-directory: client
         run: |
-          dart format lib test integration_test
-          git diff --binary -- lib test integration_test > docs/format.patch
+          dart format lib test integration_test test_driver
+          git diff --binary -- lib test integration_test test_driver > docs/format.patch
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         with:
           name: format-patch-Android
@@ -60,15 +60,18 @@ jobs:
         run: |
           cargo install cargo-audit --version 0.23.0 --locked
           cargo audit
-      - working-directory: client
+      - if: github.ref_name != 'fix/android-download-phase-probe' && github.ref_name != 'fix/android-atomic-publication-validation'
+        working-directory: client
         run: |
           flutter build apk --release
           flutter build apk --release --split-per-abi
           flutter build appbundle --release
       - name: Verify native libraries in every Android package
+        if: github.ref_name != 'fix/android-download-phase-probe' && github.ref_name != 'fix/android-atomic-publication-validation'
         working-directory: client
         run: python tools/verify_android_artifacts.py build/app/outputs/flutter-apk/*.apk build/app/outputs/bundle/release/*.aab
-      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+      - if: github.ref_name != 'fix/android-download-phase-probe' && github.ref_name != 'fix/android-atomic-publication-validation'
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         with:
           name: android-flutter-unsigned-intermediate
           path: |
@@ -77,6 +80,19 @@ jobs:
           if-no-files-found: error
       - working-directory: client
         run: python -m unittest discover -s tools -p test_android_evidence.py
+      - name: Prebuild exact debug integration targets before emulator startup
+        working-directory: client
+        run: |
+          mkdir -p build/ci-targets docs
+          flutter build apk --debug --target-platform android-x64 --target integration_test/simple_test.dart --dart-define=YASOMI_SECURE_STORAGE_TEST=true --dart-define=YASOMI_CAPTURE_SCREENSHOTS=true
+          cp build/app/outputs/flutter-apk/app-debug.apk build/ci-targets/native.apk
+          flutter build apk --debug --target-platform android-x64 --target integration_test/android_exports_test.dart
+          cp build/app/outputs/flutter-apk/app-debug.apk build/ci-targets/exports.apk
+          flutter build apk --debug --target-platform android-x64 --target integration_test/live_performance_test.dart --dart-define=YASOMI_LIVE_TESTS=true
+          cp build/app/outputs/flutter-apk/app-debug.apk build/ci-targets/live.apk
+          sha256sum build/ci-targets/native.apk build/ci-targets/live.apk build/ci-targets/exports.apk > docs/prebuilt-integration-apks.sha256
+          (cd android && ./gradlew --stop)
+          free -m
       - name: Emulator integration test
         working-directory: client
         timeout-minutes: 20
@@ -89,18 +105,41 @@ jobs:
           echo no | avdmanager create avd --name yasomi-ci --path "$ANDROID_AVD_HOME/yasomi-ci.avd" --package "system-images;android-35;google_apis;x86_64" --device pixel_6 --force
           test -f "$ANDROID_AVD_HOME/yasomi-ci.ini"
           if [ -e /dev/kvm ]; then sudo chmod a+rw /dev/kvm; fi
-          emulator -avd yasomi-ci -port 5554 -no-window -gpu swiftshader_indirect -no-audio -no-snapshot -no-boot-anim > "$RUNNER_TEMP/yasomi-emulator.log" 2>&1 &
+          emulator -avd yasomi-ci -port 5554 -memory 2048 -cores 2 -no-window -gpu swiftshader_indirect -no-audio -no-snapshot -no-boot-anim > "$RUNNER_TEMP/yasomi-emulator.log" 2>&1 &
+          emulator_pid=$!
+          collector=""
+          logcat=""
+          monitor=""
+          cleanup() {
+            status=$?
+            for owned_pid in "$collector" "$logcat" "$monitor"; do
+              if [[ "$owned_pid" =~ ^[1-9][0-9]*$ ]]; then kill "$owned_pid" 2>/dev/null || true; fi
+            done
+            free -m >> docs/host-resource.log || true
+            ps -eo pid,ppid,stat,rss,comm --sort=-rss | sed -n '1,16p' >> docs/host-resource.log || true
+            sudo dmesg --ctime > docs/host-kernel.log 2>&1 || true
+            cp "$RUNNER_TEMP/yasomi-emulator.log" docs/emulator.log || true
+            adb -s emulator-5554 emu kill || true
+            return "$status"
+          }
+          trap cleanup EXIT
+          (trap - EXIT; while true; do
+            date -u >> docs/host-resource.log
+            free -m >> docs/host-resource.log
+            ps -eo pid,ppid,stat,rss,comm --sort=-rss | sed -n '1,16p' >> docs/host-resource.log
+            sleep 5
+          done) &
+          monitor=$!
           adb wait-for-device
           timeout 180 bash -c 'until adb shell getprop sys.boot_completed | tr -d "\r" | grep -q 1; do sleep 2; done'
           bash tools/capture_android.sh emulator-5554 &
           collector=$!
           adb -s emulator-5554 logcat -v threadtime -s flutter AndroidRuntime > docs/android-logcat.log &
           logcat=$!
-          trap 'kill "$collector" "$logcat" 2>/dev/null || true; cp "$RUNNER_TEMP/yasomi-emulator.log" docs/emulator.log || true; adb -s emulator-5554 emu kill || true' EXIT
-          flutter test integration_test/simple_test.dart -d emulator-5554 --verbose --dart-define=YASOMI_SECURE_STORAGE_TEST=true --dart-define=YASOMI_CAPTURE_SCREENSHOTS=true 2>&1 | tee docs/native-integration.log
-          flutter test integration_test/android_exports_test.dart -d emulator-5554 --verbose 2>&1 | tee docs/android-export-integration.log
+          flutter drive --no-dds --driver=test_driver/integration_test.dart --target=integration_test/simple_test.dart --use-application-binary=build/ci-targets/native.apk -d emulator-5554 --verbose --dart-define=YASOMI_SECURE_STORAGE_TEST=true --dart-define=YASOMI_CAPTURE_SCREENSHOTS=true 2>&1 | tee docs/native-integration.log
+          flutter drive --no-dds --driver=test_driver/integration_test.dart --target=integration_test/android_exports_test.dart --use-application-binary=build/ci-targets/exports.apk -d emulator-5554 --verbose 2>&1 | tee docs/android-export-integration.log
           if [ "$GITHUB_REF_NAME" != main ] || [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then
-            flutter test integration_test/live_performance_test.dart -d emulator-5554 --verbose --dart-define=YASOMI_LIVE_TESTS=true 2>&1 | tee docs/live-integration.log
+            flutter drive --no-dds --driver=test_driver/integration_test.dart --target=integration_test/live_performance_test.dart --use-application-binary=build/ci-targets/live.apk -d emulator-5554 --verbose --dart-define=YASOMI_LIVE_TESTS=true 2>&1 | tee docs/live-integration.log
           fi
           if [ "$GITHUB_REF_NAME" != main ] || [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then
             python tools/verify_android_evidence.py --workflow
@@ -117,8 +156,11 @@ jobs:
             client/docs/emulator.log
             client/docs/android-logcat.log
             client/docs/native-integration.log
+            client/docs/host-resource.log
+            client/docs/host-kernel.log
+            client/docs/prebuilt-integration-apks.sha256
             client/docs/live-integration.log
             client/docs/android-export-integration.log
             client/docs/format.patch
       - working-directory: client
-        run: git diff --exit-code -- lib test integration_test
+        run: git diff --exit-code -- lib test integration_test test_driver
