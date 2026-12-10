@@ -343,6 +343,7 @@ class _YasomiAppState extends ConsumerState<YasomiApp> {
     }
   }
 
+  bool isFavorite(Json item) => favorites.containsKey('${item['provider']}:${item['id']}');
   void favorite(Json item) {
     final key = '${item['provider']}:${item['id']}';
     changeLibrary((saved, groups, covers) {
@@ -2284,6 +2285,8 @@ class _SearchPageState extends ConsumerState<_SearchPage> {
                               setState(() {});
                             },
                             saved: widget.state.favorites.keys.toSet(),
+            isSaved: widget.state.isFavorite,
+            favoriteError: () => widget.state.storageError,
                             collection: (item) =>
                                 widget.state.addToCollection(context, item),
                             download: (item) => widget.state.queueDownload(
@@ -2319,6 +2322,8 @@ class MediaGrid extends StatelessWidget {
     required this.items,
     required this.favorite,
     required this.saved,
+    this.isSaved,
+    this.favoriteError,
     this.collection,
     this.download,
     this.presentation = 'masonry',
@@ -2327,6 +2332,8 @@ class MediaGrid extends StatelessWidget {
   });
   final List<Json> items;
   final void Function(Json) favorite;
+  final bool Function(Json)? isSaved;
+  final String? Function()? favoriteError;
   final Set<String> saved;
   final void Function(Json)? collection;
   final void Function(Json)? download;
@@ -2336,7 +2343,7 @@ class MediaGrid extends StatelessWidget {
   void _openItem(BuildContext context, Json item) {
     unawaited(Navigator.push<void>(context, MaterialPageRoute<void>(builder: (_) => MediaViewer(
       item: item, gallery: List<Json>.unmodifiable(items), favorite: favorite,
-      collection: collection, download: download,
+      collection: collection, download: download, isSaved: isSaved, favoriteError: favoriteError,
     ))));
   }
 
@@ -2430,6 +2437,8 @@ class MediaGrid extends StatelessWidget {
         cardWidth: cardWidth,
         favorite: favorite,
         saved: saved,
+        isSaved: isSaved,
+        favoriteError: favoriteError,
         collection: collection,
         download: download,
       );
@@ -2601,6 +2610,8 @@ class MediaViewer extends StatefulWidget {
     super.key,
     required this.item,
     this.favorite,
+    this.isSaved,
+    this.favoriteError,
     this.collection,
     this.download,
     this.gallery = const [],
@@ -2608,6 +2619,8 @@ class MediaViewer extends StatefulWidget {
   final Json item;
   final List<Json> gallery;
   final void Function(Json)? favorite;
+  final bool Function(Json)? isSaved;
+  final String? Function()? favoriteError;
   final void Function(Json)? collection;
   final void Function(Json)? download;
   @override
@@ -2692,6 +2705,30 @@ class _MediaViewerState extends State<MediaViewer> {
     }
   }
 
+  void _toggleFavorite(Json item) {
+    final before = widget.isSaved?.call(item);
+    String? feedback;
+    try {
+      widget.favorite?.call(item);
+      final after = widget.isSaved?.call(item);
+      if (before != null && after != null) {
+        feedback = before == after
+            ? widget.favoriteError?.call() ?? 'Favorites unchanged. Check the library limits or storage status.'
+            : after ? 'Saved to favorites.' : 'Removed from favorites.';
+      }
+    } catch (_) {
+      feedback = 'The favorite could not be changed.';
+    }
+    if (!mounted) {
+      return;
+    }
+    setState(() {});
+    if (feedback != null) {
+      final messenger = ScaffoldMessenger.maybeOf(context);
+      messenger?.clearSnackBars();
+      messenger?.showSnackBar(SnackBar(content: Text(feedback)));
+    }
+  }
   @override
   Widget build(BuildContext context) {
     final item = currentItem;
@@ -2899,9 +2936,9 @@ class _MediaViewerState extends State<MediaViewer> {
                           children: [
                             if (favorite != null && permittedLibraryMedia(item))
                               TextButton.icon(
-                                onPressed: () => favorite(item),
-                                icon: const Icon(Icons.favorite_border),
-                                label: const Text('Toggle favorite'),
+                                onPressed: () => _toggleFavorite(item),
+                                icon: Icon(widget.isSaved?.call(item) == true ? Icons.favorite : Icons.favorite_border),
+                                label: Text(widget.isSaved == null ? 'Toggle favorite' : widget.isSaved!(item) ? 'Remove favorite' : 'Save favorite'),
                               ),
                             if (collection != null &&
                                 permittedLibraryMedia(item))
@@ -3019,6 +3056,8 @@ class _LibraryItemsPageState extends State<_LibraryItemsPage> {
             items: items,
             cardWidth: widget.state.cardWidth,
             saved: widget.state.favorites.keys.toSet(),
+            isSaved: widget.state.isFavorite,
+            favoriteError: () => widget.state.storageError,
             favorite: (item) {
               widget.state.favorite(item);
               setState(() {});
