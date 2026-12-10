@@ -53,6 +53,12 @@ extension _NativeWorkflowBenchmark on _YasomiAppState {
     final metrics = <String, dynamic>{
       'workload': 'Openverse moon, safeOnly=true, 20 results, thumbnail, viewer, favorite, collection, permitted download, backup/restore, local history',
       'controller_workflow': true,
+      'metric_definitions': {
+        'search_first_response_ms': 'Elapsed from search request start until the client receives normalized results, before UI publication.',
+        'search_first_thumbnail_bytes_ms': 'Elapsed from search request start until encoded thumbnail bytes reach the client, before image decoding or painting.',
+        'search_first_thumbnail_ms': 'Legacy alias for search_first_thumbnail_bytes_ms; it does not measure decode or first paint.',
+        'capture_settle_ms_per_frame': 'Fixed delay after decoded-widget readiness (or home readiness), before screenshot capture; included in total process workload.',
+      },
       'engine_initialize_ms': widget.engineInitializeMs,
       'gpu_memory': 'unavailable',
       'memory_caveat': 'Process RSS includes runtime/native libraries. Codec caches are not a hard memory cap.',
@@ -76,9 +82,10 @@ extension _NativeWorkflowBenchmark on _YasomiAppState {
       await _benchmarkFrame(output.parent, 'home');
       final query = Stopwatch()..start();
       final response = await engine.search('moon', 'openverse', 1);
+      final responseReceivedMs = query.elapsedMilliseconds;
       metrics['search_provider_errors'] = response['errors'];
       metrics['search_attempts'] = 1;
-      metrics['search_first_response_ms'] = query.elapsedMilliseconds;
+      metrics['search_first_response_ms'] = responseReceivedMs;
       if ((response['errors'] as List).isNotEmpty) {
         throw StateError('Live Openverse query failed');
       }
@@ -105,9 +112,11 @@ extension _NativeWorkflowBenchmark on _YasomiAppState {
         first['preview_url'] as String,
         provider: first['provider'] as String,
       );
+      final thumbnailBytesReceivedMs = query.elapsedMilliseconds;
       metrics.addAll({
         'results': results.length,
-        'search_first_thumbnail_ms': query.elapsedMilliseconds,
+        'search_first_thumbnail_bytes_ms': thumbnailBytesReceivedMs,
+        'search_first_thumbnail_ms': thumbnailBytesReceivedMs,
         'thumbnail_bytes': thumbnail.length,
       });
       final searchMedia = GlobalKey();
