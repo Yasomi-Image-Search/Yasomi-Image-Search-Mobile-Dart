@@ -58,3 +58,5 @@ Hosted native evidence is collected only after PNG checksum/termination and work
 Public library snapshots share an 8 MiB complete-backup budget, including every retained source credit. Oversized or invalid additions and merges leave the existing library intact; collection covers must reference saved members. See [library safety](docs/LIBRARY_SAFETY.md).
 
 Local history supplies up to five matching query suggestions when Private search is off. Typing does not send a request; selecting a suggestion submits it. Collection names can be filtered locally. The source-preserving viewer supports additional images from a post and permitted favorite/collection/download actions.
+
+Media cards provide right-click and long-press menus using the existing source-aware viewer, favorite, collection, download and HTTPS URL actions. Restricted actions remain disabled. The viewer reads committed favorite membership after an action and displays library rejection feedback without an optimistic saved icon.
