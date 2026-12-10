@@ -2041,7 +2041,7 @@ class _SearchPageState extends ConsumerState<_SearchPage> {
         ),
         if (suggestions.isNotEmpty)
           SizedBox(
-            height: 44,
+            height: 48,
             child: ListView(
               padding: const EdgeInsets.symmetric(horizontal: 16),
               scrollDirection: Axis.horizontal,
@@ -2096,36 +2096,6 @@ class _SearchPageState extends ConsumerState<_SearchPage> {
                     ),
                   )
                   .toList(),
-            ),
-          ),
-        if (suggestions.isNotEmpty)
-          SizedBox(
-            height: 44,
-            child: ListView(
-              padding: const EdgeInsets.symmetric(horizontal: 16),
-              scrollDirection: Axis.horizontal,
-              children: [
-                const Center(child: Text('Local history  ')),
-                for (final value in suggestions)
-                  Padding(
-                    padding: const EdgeInsets.only(right: 8),
-                    child: ActionChip(
-                      avatar: const Icon(Icons.history, size: 18),
-                      label: SizedBox(
-                        width: 180,
-                        child: Text(
-                          value,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ),
-                      onPressed: () {
-                        query.text = value;
-                        unawaited(search());
-                      },
-                    ),
-                  ),
-              ],
             ),
           ),
         if (widget.providers.length > 1 &&
