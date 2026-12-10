@@ -1714,7 +1714,11 @@ class _SearchPage extends ConsumerStatefulWidget {
 
 class _SearchPageState extends ConsumerState<_SearchPage> {
   final query = TextEditingController();
-  List<String> get suggestions => localHistorySuggestions(widget.state.queryHistory, query.text, privateSearch: widget.state.privateSearch);
+  List<String> get suggestions => localHistorySuggestions(
+    widget.state.queryHistory,
+    query.text,
+    privateSearch: widget.state.privateSearch,
+  );
   final List<Json> items = [];
   final List<Json> rendered = [];
   String ordering = 'balanced';
@@ -2048,8 +2052,18 @@ class _SearchPageState extends ConsumerState<_SearchPage> {
                     padding: const EdgeInsets.only(right: 8),
                     child: ActionChip(
                       avatar: const Icon(Icons.history, size: 18),
-                      label: SizedBox(width: 180, child: Text(value, maxLines: 1, overflow: TextOverflow.ellipsis)),
-                      onPressed: () { query.text = value; unawaited(search()); },
+                      label: SizedBox(
+                        width: 180,
+                        child: Text(
+                          value,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                      onPressed: () {
+                        query.text = value;
+                        unawaited(search());
+                      },
                     ),
                   ),
               ],
@@ -2097,8 +2111,18 @@ class _SearchPageState extends ConsumerState<_SearchPage> {
                     padding: const EdgeInsets.only(right: 8),
                     child: ActionChip(
                       avatar: const Icon(Icons.history, size: 18),
-                      label: SizedBox(width: 180, child: Text(value, maxLines: 1, overflow: TextOverflow.ellipsis)),
-                      onPressed: () { query.text = value; unawaited(search()); },
+                      label: SizedBox(
+                        width: 180,
+                        child: Text(
+                          value,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                      onPressed: () {
+                        query.text = value;
+                        unawaited(search());
+                      },
                     ),
                   ),
               ],
@@ -2991,7 +3015,10 @@ class _CollectionsPage extends StatefulWidget {
 
 class _CollectionsPageState extends State<_CollectionsPage> {
   String query = '';
-  Iterable<MapEntry<String, Set<String>>> get matchingCollections => widget.state.collections.entries.where((entry) => entry.key.toLowerCase().contains(query.trim().toLowerCase()));
+  Iterable<MapEntry<String, Set<String>>> get matchingCollections =>
+      widget.state.collections.entries.where(
+        (entry) => entry.key.toLowerCase().contains(query.trim().toLowerCase()),
+      );
   @override
   Widget build(BuildContext context) => ListView(
     padding: const EdgeInsets.all(20),
@@ -3033,10 +3060,17 @@ class _CollectionsPageState extends State<_CollectionsPage> {
       TextField(
         maxLength: 120,
         onChanged: (value) => setState(() => query = value),
-        decoration: const InputDecoration(labelText: 'Search collections', prefixIcon: Icon(Icons.search), counterText: ''),
+        decoration: const InputDecoration(
+          labelText: 'Search collections',
+          prefixIcon: Icon(Icons.search),
+          counterText: '',
+        ),
       ),
       if (widget.state.collections.isNotEmpty && matchingCollections.isEmpty)
-        const Padding(padding: EdgeInsets.all(24), child: Text('No matching collections.')),
+        const Padding(
+          padding: EdgeInsets.all(24),
+          child: Text('No matching collections.'),
+        ),
       ...matchingCollections.map((entry) {
         final cover =
             widget.state.favorites[widget.state.collectionCovers[entry.key]] ??
@@ -3204,7 +3238,8 @@ class _DownloadsPageState extends State<_DownloadsPage> {
       final result = await AndroidDownloadExports().export(job, share: share);
       // Publication belongs to app-owned history even if this page was left.
       // A deliberately cleared history entry must not be recreated.
-      if (result['status'] == 'saved' && widget.state.mounted &&
+      if (result['status'] == 'saved' &&
+          widget.state.mounted &&
           widget.state.downloads.any((entry) => identical(entry, job))) {
         widget.state.setState(() {
           job['galleryUri'] = result['uri'];
