@@ -28,7 +28,12 @@ import 'download_exports.dart';
 
 part 'benchmark.dart';
 
-String? _favoriteOutcome(Json item, void Function(Json) change, bool Function(Json)? isSaved, String? Function()? error) {
+String? _favoriteOutcome(
+  Json item,
+  void Function(Json) change,
+  bool Function(Json)? isSaved,
+  String? Function()? error,
+) {
   try {
     final before = isSaved?.call(item);
     change(item);
@@ -37,7 +42,8 @@ String? _favoriteOutcome(Json item, void Function(Json) change, bool Function(Js
       return null;
     }
     if (before == after) {
-      return error?.call() ?? 'Favorites unchanged. Check the library limits or storage status.';
+      return error?.call() ??
+          'Favorites unchanged. Check the library limits or storage status.';
     }
     return after ? 'Saved to favorites.' : 'Removed from favorites.';
   } catch (_) {
@@ -53,6 +59,7 @@ void _showFavoriteOutcome(BuildContext context, String? feedback) {
   messenger?.clearSnackBars();
   messenger?.showSnackBar(SnackBar(content: Text(feedback)));
 }
+
 final preferencesProvider = FutureProvider<SharedPreferences>(
   (ref) => SharedPreferences.getInstance(),
 );
@@ -368,7 +375,8 @@ class _YasomiAppState extends ConsumerState<YasomiApp> {
     }
   }
 
-  bool isFavorite(Json item) => favorites.containsKey('${item['provider']}:${item['id']}');
+  bool isFavorite(Json item) =>
+      favorites.containsKey('${item['provider']}:${item['id']}');
   void favorite(Json item) {
     final key = '${item['provider']}:${item['id']}';
     changeLibrary((saved, groups, covers) {
@@ -2310,8 +2318,8 @@ class _SearchPageState extends ConsumerState<_SearchPage> {
                               setState(() {});
                             },
                             saved: widget.state.favorites.keys.toSet(),
-            isSaved: widget.state.isFavorite,
-            favoriteError: () => widget.state.storageError,
+                            isSaved: widget.state.isFavorite,
+                            favoriteError: () => widget.state.storageError,
                             collection: (item) =>
                                 widget.state.addToCollection(context, item),
                             download: (item) => widget.state.queueDownload(
@@ -2366,28 +2374,74 @@ class MediaGrid extends StatelessWidget {
   final int cardWidth;
   final bool filtersActive;
   void _openItem(BuildContext context, Json item) {
-    unawaited(Navigator.push<void>(context, MaterialPageRoute<void>(builder: (_) => MediaViewer(
-      item: item, gallery: List<Json>.unmodifiable(items), favorite: favorite,
-      collection: collection, download: download, isSaved: isSaved, favoriteError: favoriteError,
-    ))));
+    unawaited(
+      Navigator.push<void>(
+        context,
+        MaterialPageRoute<void>(
+          builder: (_) => MediaViewer(
+            item: item,
+            gallery: List<Json>.unmodifiable(items),
+            favorite: favorite,
+            collection: collection,
+            download: download,
+            isSaved: isSaved,
+            favoriteError: favoriteError,
+          ),
+        ),
+      ),
+    );
   }
 
-  Future<void> _showMediaMenu(BuildContext context, Json item, Offset position) async {
-    final overlay = Overlay.of(context).context.findRenderObject()! as RenderBox;
+  Future<void> _showMediaMenu(
+    BuildContext context,
+    Json item,
+    Offset position,
+  ) async {
+    final overlay =
+        Overlay.of(context).context.findRenderObject()! as RenderBox;
     final local = overlay.globalToLocal(position);
     final source = publicHttps(item['source_url'] as String?);
     final image = publicHttps(item['original_url'] as String?);
     final stored = permittedLibraryMedia(item);
-    final choice = await showMenu<String>(context: context,
-      position: RelativeRect.fromRect(Rect.fromLTWH(local.dx, local.dy, 1, 1), Offset.zero & overlay.size),
+    final choice = await showMenu<String>(
+      context: context,
+      position: RelativeRect.fromRect(
+        Rect.fromLTWH(local.dx, local.dy, 1, 1),
+        Offset.zero & overlay.size,
+      ),
       items: [
         const PopupMenuItem(value: 'view', child: Text('View image')),
-        PopupMenuItem(value: 'favorite', enabled: stored, child: const Text('Toggle favorite')),
-        PopupMenuItem(value: 'collection', enabled: stored && collection != null, child: const Text('Add to collection')),
-        PopupMenuItem(value: 'download', enabled: stored && item['download_allowed'] == true && download != null, child: const Text('Download image')),
-        PopupMenuItem(value: 'copy_source', enabled: source != null, child: const Text('Copy source URL')),
-        PopupMenuItem(value: 'copy_image', enabled: image != null, child: const Text('Copy image URL')),
-        PopupMenuItem(value: 'source', enabled: source != null, child: const Text('Open original source')),
+        PopupMenuItem(
+          value: 'favorite',
+          enabled: stored,
+          child: const Text('Toggle favorite'),
+        ),
+        PopupMenuItem(
+          value: 'collection',
+          enabled: stored && collection != null,
+          child: const Text('Add to collection'),
+        ),
+        PopupMenuItem(
+          value: 'download',
+          enabled:
+              stored && item['download_allowed'] == true && download != null,
+          child: const Text('Download image'),
+        ),
+        PopupMenuItem(
+          value: 'copy_source',
+          enabled: source != null,
+          child: const Text('Copy source URL'),
+        ),
+        PopupMenuItem(
+          value: 'copy_image',
+          enabled: image != null,
+          child: const Text('Copy image URL'),
+        ),
+        PopupMenuItem(
+          value: 'source',
+          enabled: source != null,
+          child: const Text('Open original source'),
+        ),
       ],
     );
     if (!context.mounted || choice == null) {
@@ -2400,7 +2454,10 @@ class MediaGrid extends StatelessWidget {
           break;
         case 'favorite':
           if (permittedLibraryMedia(item)) {
-            _showFavoriteOutcome(context, _favoriteOutcome(item, favorite, isSaved, favoriteError));
+            _showFavoriteOutcome(
+              context,
+              _favoriteOutcome(item, favorite, isSaved, favoriteError),
+            );
           }
           break;
         case 'collection':
@@ -2431,10 +2488,15 @@ class MediaGrid extends StatelessWidget {
       }
     } catch (_) {
       if (context.mounted) {
-        ScaffoldMessenger.maybeOf(context)?.showSnackBar(const SnackBar(content: Text('The selected media action could not be completed.')));
+        ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+          const SnackBar(
+            content: Text('The selected media action could not be completed.'),
+          ),
+        );
       }
     }
   }
+
   @override
   Widget build(BuildContext context) {
     if (items.isNotEmpty && presentation != 'masonry') {
@@ -2547,81 +2609,85 @@ class MediaGrid extends StatelessWidget {
                 final item = items[index];
                 final preview = publicHttps(item['preview_url'] as String?);
                 return GestureDetector(
-                  onSecondaryTapUp: (details) => _showMediaMenu(context, item, details.globalPosition),
-                  onLongPressStart: (details) => _showMediaMenu(context, item, details.globalPosition),
+                  onSecondaryTapUp: (details) =>
+                      _showMediaMenu(context, item, details.globalPosition),
+                  onLongPressStart: (details) =>
+                      _showMediaMenu(context, item, details.globalPosition),
                   child: Card(
-                  clipBehavior: Clip.antiAlias,
-                  child: InkWell(
-                    onTap: () => _openItem(context, item),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        AspectRatio(
-                          aspectRatio:
-                              (item['width'] is num &&
-                                  item['height'] is num &&
-                                  (item['height'] as num) > 0)
-                              ? ((item['width'] as num) /
-                                        (item['height'] as num))
-                                    .clamp(0.35, 3.0)
-                              : 1,
-                          child: SizedBox(
-                            width: double.infinity,
-                            child: preview == null
-                                ? const Icon(Icons.image_not_supported_outlined)
-                                : NativeMediaImage(
-                                    provider: item['provider'] as String,
-                                    url: preview.toString(),
-                                    size: 520,
-                                    fit: BoxFit.cover,
-                                  ),
-                          ),
-                        ),
-                        Padding(
-                          padding: const EdgeInsets.fromLTRB(12, 8, 4, 0),
-                          child: Row(
-                            children: [
-                              Expanded(
-                                child: Text(
-                                  item['title'] as String? ?? 'Untitled',
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                ),
-                              ),
-                              IconButton(
-                                tooltip: permittedLibraryMedia(item)
-                                    ? 'Save local favorite'
-                                    : 'Saving unavailable for this source',
-                                onPressed: permittedLibraryMedia(item)
-                                    ? () => favorite(item)
-                                    : null,
-                                icon: Icon(
-                                  saved.contains(
-                                        '${item['provider']}:${item['id']}',
-                                      )
-                                      ? Icons.favorite
-                                      : Icons.favorite_border,
-                                  size: 19,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                        Padding(
-                          padding: const EdgeInsets.fromLTRB(12, 0, 12, 10),
-                          child: Text(
-                            '${item['author'] ?? 'Unknown creator'} · ${item['provider']}${(item['_sources'] as List?) != null && (item['_sources'] as List).length > 1 ? ' · ${(item['_sources'] as List).length} sources' : ''}',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              fontSize: 11,
-                              color: Color(0xFFA1A1AA),
+                    clipBehavior: Clip.antiAlias,
+                    child: InkWell(
+                      onTap: () => _openItem(context, item),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          AspectRatio(
+                            aspectRatio:
+                                (item['width'] is num &&
+                                    item['height'] is num &&
+                                    (item['height'] as num) > 0)
+                                ? ((item['width'] as num) /
+                                          (item['height'] as num))
+                                      .clamp(0.35, 3.0)
+                                : 1,
+                            child: SizedBox(
+                              width: double.infinity,
+                              child: preview == null
+                                  ? const Icon(
+                                      Icons.image_not_supported_outlined,
+                                    )
+                                  : NativeMediaImage(
+                                      provider: item['provider'] as String,
+                                      url: preview.toString(),
+                                      size: 520,
+                                      fit: BoxFit.cover,
+                                    ),
                             ),
                           ),
-                        ),
-                      ],
+                          Padding(
+                            padding: const EdgeInsets.fromLTRB(12, 8, 4, 0),
+                            child: Row(
+                              children: [
+                                Expanded(
+                                  child: Text(
+                                    item['title'] as String? ?? 'Untitled',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ),
+                                IconButton(
+                                  tooltip: permittedLibraryMedia(item)
+                                      ? 'Save local favorite'
+                                      : 'Saving unavailable for this source',
+                                  onPressed: permittedLibraryMedia(item)
+                                      ? () => favorite(item)
+                                      : null,
+                                  icon: Icon(
+                                    saved.contains(
+                                          '${item['provider']}:${item['id']}',
+                                        )
+                                        ? Icons.favorite
+                                        : Icons.favorite_border,
+                                    size: 19,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          Padding(
+                            padding: const EdgeInsets.fromLTRB(12, 0, 12, 10),
+                            child: Text(
+                              '${item['author'] ?? 'Unknown creator'} · ${item['provider']}${(item['_sources'] as List?) != null && (item['_sources'] as List).length > 1 ? ' · ${(item['_sources'] as List).length} sources' : ''}',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                fontSize: 11,
+                                color: Color(0xFFA1A1AA),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
-                  ),
                   ),
                 );
               },
@@ -2735,13 +2801,19 @@ class _MediaViewerState extends State<MediaViewer> {
     if (action == null) {
       return;
     }
-    final feedback = _favoriteOutcome(item, action, widget.isSaved, widget.favoriteError);
+    final feedback = _favoriteOutcome(
+      item,
+      action,
+      widget.isSaved,
+      widget.favoriteError,
+    );
     if (!mounted) {
       return;
     }
     setState(() {});
     _showFavoriteOutcome(context, feedback);
   }
+
   @override
   Widget build(BuildContext context) {
     final item = currentItem;
@@ -2950,8 +3022,18 @@ class _MediaViewerState extends State<MediaViewer> {
                             if (favorite != null && permittedLibraryMedia(item))
                               TextButton.icon(
                                 onPressed: () => _toggleFavorite(item),
-                                icon: Icon(widget.isSaved?.call(item) == true ? Icons.favorite : Icons.favorite_border),
-                                label: Text(widget.isSaved == null ? 'Toggle favorite' : widget.isSaved!(item) ? 'Remove favorite' : 'Save favorite'),
+                                icon: Icon(
+                                  widget.isSaved?.call(item) == true
+                                      ? Icons.favorite
+                                      : Icons.favorite_border,
+                                ),
+                                label: Text(
+                                  widget.isSaved == null
+                                      ? 'Toggle favorite'
+                                      : widget.isSaved!(item)
+                                      ? 'Remove favorite'
+                                      : 'Save favorite',
+                                ),
                               ),
                             if (collection != null &&
                                 permittedLibraryMedia(item))
