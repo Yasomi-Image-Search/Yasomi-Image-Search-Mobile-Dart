@@ -2333,6 +2333,76 @@ class MediaGrid extends StatelessWidget {
   final String presentation;
   final int cardWidth;
   final bool filtersActive;
+  void _openItem(BuildContext context, Json item) {
+    unawaited(Navigator.push<void>(context, MaterialPageRoute<void>(builder: (_) => MediaViewer(
+      item: item, gallery: List<Json>.unmodifiable(items), favorite: favorite,
+      collection: collection, download: download,
+    ))));
+  }
+
+  Future<void> _showMediaMenu(BuildContext context, Json item, Offset position) async {
+    final overlay = Overlay.of(context).context.findRenderObject()! as RenderBox;
+    final local = overlay.globalToLocal(position);
+    final source = publicHttps(item['source_url'] as String?);
+    final image = publicHttps(item['original_url'] as String?);
+    final stored = permittedLibraryMedia(item);
+    final choice = await showMenu<String>(context: context,
+      position: RelativeRect.fromRect(Rect.fromLTWH(local.dx, local.dy, 1, 1), Offset.zero & overlay.size),
+      items: [
+        const PopupMenuItem(value: 'view', child: Text('View image')),
+        PopupMenuItem(value: 'favorite', enabled: stored, child: const Text('Toggle favorite')),
+        PopupMenuItem(value: 'collection', enabled: stored && collection != null, child: const Text('Add to collection')),
+        PopupMenuItem(value: 'download', enabled: stored && item['download_allowed'] == true && download != null, child: const Text('Download image')),
+        PopupMenuItem(value: 'copy_source', enabled: source != null, child: const Text('Copy source URL')),
+        PopupMenuItem(value: 'copy_image', enabled: image != null, child: const Text('Copy image URL')),
+        PopupMenuItem(value: 'source', enabled: source != null, child: const Text('Open original source')),
+      ],
+    );
+    if (!context.mounted || choice == null) {
+      return;
+    }
+    try {
+      switch (choice) {
+        case 'view':
+          _openItem(context, item);
+          break;
+        case 'favorite':
+          if (permittedLibraryMedia(item)) {
+            favorite(item);
+          }
+          break;
+        case 'collection':
+          if (permittedLibraryMedia(item)) {
+            collection?.call(item);
+          }
+          break;
+        case 'download':
+          if (permittedLibraryMedia(item) && item['download_allowed'] == true) {
+            download?.call(item);
+          }
+          break;
+        case 'copy_source':
+          if (source != null) {
+            await Clipboard.setData(ClipboardData(text: source.toString()));
+          }
+          break;
+        case 'copy_image':
+          if (image != null) {
+            await Clipboard.setData(ClipboardData(text: image.toString()));
+          }
+          break;
+        case 'source':
+          if (source != null) {
+            await launchUrl(source, mode: LaunchMode.externalApplication);
+          }
+          break;
+      }
+    } catch (_) {
+      if (context.mounted) {
+        ScaffoldMessenger.maybeOf(context)?.showSnackBar(const SnackBar(content: Text('The selected media action could not be completed.')));
+      }
+    }
+  }
   @override
   Widget build(BuildContext context) {
     if (items.isNotEmpty && presentation != 'masonry') {
@@ -2442,21 +2512,13 @@ class MediaGrid extends StatelessWidget {
               itemBuilder: (context, index) {
                 final item = items[index];
                 final preview = publicHttps(item['preview_url'] as String?);
-                return Card(
+                return GestureDetector(
+                  onSecondaryTapUp: (details) => _showMediaMenu(context, item, details.globalPosition),
+                  onLongPressStart: (details) => _showMediaMenu(context, item, details.globalPosition),
+                  child: Card(
                   clipBehavior: Clip.antiAlias,
                   child: InkWell(
-                    onTap: () => Navigator.push(
-                      context,
-                      MaterialPageRoute<void>(
-                        builder: (_) => MediaViewer(
-                          item: item,
-                          gallery: List<Json>.unmodifiable(items),
-                          favorite: favorite,
-                          collection: collection,
-                          download: download,
-                        ),
-                      ),
-                    ),
+                    onTap: () => _openItem(context, item),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
@@ -2525,6 +2587,7 @@ class MediaGrid extends StatelessWidget {
                         ),
                       ],
                     ),
+                  ),
                   ),
                 );
               },
