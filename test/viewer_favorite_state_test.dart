@@ -27,6 +27,41 @@ Future<dynamic> openViewer(WidgetTester tester, List<Json> saved, Json item) asy
 }
 
 void main() {
+  testWidgets('grid forwards committed favorite membership and rejection details to its viewer', (tester) async {
+    final item = fixture.media('grid');
+    final saved = <String>{};
+    var reject = false;
+    await tester.pumpWidget(ProviderScope(overrides: [engineProvider.overrideWithValue(FakeEngine())],
+      child: MaterialApp(home: Scaffold(body: MediaGrid(items: [item], saved: saved,
+        isSaved: (media) => saved.contains(media['id']),
+        favoriteError: () => reject ? 'The library rejected this fixture change.' : null,
+        favorite: (media) {
+          if (reject) {
+            return;
+          }
+          if (!saved.remove(media['id'])) {
+            saved.add(media['id'] as String);
+          }
+        },
+      )))));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Work grid'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Save favorite'));
+    await tester.pumpAndSettle();
+    expect(saved, {'grid'});
+    expect(find.text('Remove favorite'), findsOneWidget);
+    await tester.tap(find.text('Remove favorite'));
+    await tester.pumpAndSettle();
+    expect(saved, isEmpty);
+    reject = true;
+    await tester.tap(find.text('Save favorite'));
+    await tester.pumpAndSettle();
+    expect(saved, isEmpty);
+    expect(find.text('Save favorite'), findsOneWidget);
+    expect(find.text('The library rejected this fixture change.'), findsOneWidget);
+  });
+
   testWidgets('viewer favorite label and feedback follow committed app membership', (tester) async {
     final item = fixture.media('viewer');
     final dynamic app = await openViewer(tester, [], item);

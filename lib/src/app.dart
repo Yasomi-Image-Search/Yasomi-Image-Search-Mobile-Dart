@@ -28,6 +28,31 @@ import 'download_exports.dart';
 
 part 'benchmark.dart';
 
+String? _favoriteOutcome(Json item, void Function(Json) change, bool Function(Json)? isSaved, String? Function()? error) {
+  try {
+    final before = isSaved?.call(item);
+    change(item);
+    final after = isSaved?.call(item);
+    if (before == null || after == null) {
+      return null;
+    }
+    if (before == after) {
+      return error?.call() ?? 'Favorites unchanged. Check the library limits or storage status.';
+    }
+    return after ? 'Saved to favorites.' : 'Removed from favorites.';
+  } catch (_) {
+    return 'The favorite could not be changed.';
+  }
+}
+
+void _showFavoriteOutcome(BuildContext context, String? feedback) {
+  if (!context.mounted || feedback == null) {
+    return;
+  }
+  final messenger = ScaffoldMessenger.maybeOf(context);
+  messenger?.clearSnackBars();
+  messenger?.showSnackBar(SnackBar(content: Text(feedback)));
+}
 final preferencesProvider = FutureProvider<SharedPreferences>(
   (ref) => SharedPreferences.getInstance(),
 );
@@ -2375,7 +2400,7 @@ class MediaGrid extends StatelessWidget {
           break;
         case 'favorite':
           if (permittedLibraryMedia(item)) {
-            favorite(item);
+            _showFavoriteOutcome(context, _favoriteOutcome(item, favorite, isSaved, favoriteError));
           }
           break;
         case 'collection':
@@ -2706,28 +2731,16 @@ class _MediaViewerState extends State<MediaViewer> {
   }
 
   void _toggleFavorite(Json item) {
-    final before = widget.isSaved?.call(item);
-    String? feedback;
-    try {
-      widget.favorite?.call(item);
-      final after = widget.isSaved?.call(item);
-      if (before != null && after != null) {
-        feedback = before == after
-            ? widget.favoriteError?.call() ?? 'Favorites unchanged. Check the library limits or storage status.'
-            : after ? 'Saved to favorites.' : 'Removed from favorites.';
-      }
-    } catch (_) {
-      feedback = 'The favorite could not be changed.';
+    final action = widget.favorite;
+    if (action == null) {
+      return;
     }
+    final feedback = _favoriteOutcome(item, action, widget.isSaved, widget.favoriteError);
     if (!mounted) {
       return;
     }
     setState(() {});
-    if (feedback != null) {
-      final messenger = ScaffoldMessenger.maybeOf(context);
-      messenger?.clearSnackBars();
-      messenger?.showSnackBar(SnackBar(content: Text(feedback)));
-    }
+    _showFavoriteOutcome(context, feedback);
   }
   @override
   Widget build(BuildContext context) {
