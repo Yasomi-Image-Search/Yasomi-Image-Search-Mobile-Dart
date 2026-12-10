@@ -23,6 +23,7 @@ import 'filters.dart';
 import 'result_window.dart';
 import 'download_names.dart';
 import 'library_snapshot.dart';
+import 'local_search.dart';
 import 'download_exports.dart';
 
 part 'benchmark.dart';
@@ -1713,6 +1714,7 @@ class _SearchPage extends ConsumerStatefulWidget {
 
 class _SearchPageState extends ConsumerState<_SearchPage> {
   final query = TextEditingController();
+  List<String> get suggestions => localHistorySuggestions(widget.state.queryHistory, query.text, privateSearch: widget.state.privateSearch);
   final List<Json> items = [];
   final List<Json> rendered = [];
   String ordering = 'balanced';
@@ -2033,6 +2035,26 @@ class _SearchPageState extends ConsumerState<_SearchPage> {
             ),
           ),
         ),
+        if (suggestions.isNotEmpty)
+          SizedBox(
+            height: 44,
+            child: ListView(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              scrollDirection: Axis.horizontal,
+              children: [
+                const Center(child: Text('Local history  ')),
+                for (final value in suggestions)
+                  Padding(
+                    padding: const EdgeInsets.only(right: 8),
+                    child: ActionChip(
+                      avatar: const Icon(Icons.history, size: 18),
+                      label: SizedBox(width: 180, child: Text(value, maxLines: 1, overflow: TextOverflow.ellipsis)),
+                      onPressed: () { query.text = value; unawaited(search()); },
+                    ),
+                  ),
+              ],
+            ),
+          ),
         if (widget.providers.length > 1 &&
             MediaQuery.viewInsetsOf(context).bottom == 0)
           SizedBox(
@@ -2060,6 +2082,26 @@ class _SearchPageState extends ConsumerState<_SearchPage> {
                     ),
                   )
                   .toList(),
+            ),
+          ),
+        if (suggestions.isNotEmpty)
+          SizedBox(
+            height: 44,
+            child: ListView(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              scrollDirection: Axis.horizontal,
+              children: [
+                const Center(child: Text('Local history  ')),
+                for (final value in suggestions)
+                  Padding(
+                    padding: const EdgeInsets.only(right: 8),
+                    child: ActionChip(
+                      avatar: const Icon(Icons.history, size: 18),
+                      label: SizedBox(width: 180, child: Text(value, maxLines: 1, overflow: TextOverflow.ellipsis)),
+                      onPressed: () { query.text = value; unawaited(search()); },
+                    ),
+                  ),
+              ],
             ),
           ),
         if (widget.providers.length > 1 &&
@@ -2948,6 +2990,8 @@ class _CollectionsPage extends StatefulWidget {
 }
 
 class _CollectionsPageState extends State<_CollectionsPage> {
+  String query = '';
+  Iterable<MapEntry<String, Set<String>>> get matchingCollections => widget.state.collections.entries.where((entry) => entry.key.toLowerCase().contains(query.trim().toLowerCase()));
   @override
   Widget build(BuildContext context) => ListView(
     padding: const EdgeInsets.all(20),
@@ -2986,7 +3030,14 @@ class _CollectionsPageState extends State<_CollectionsPage> {
             'Create a collection, then add images from the media viewer.',
           ),
         ),
-      ...widget.state.collections.entries.map((entry) {
+      TextField(
+        maxLength: 120,
+        onChanged: (value) => setState(() => query = value),
+        decoration: const InputDecoration(labelText: 'Search collections', prefixIcon: Icon(Icons.search), counterText: ''),
+      ),
+      if (widget.state.collections.isNotEmpty && matchingCollections.isEmpty)
+        const Padding(padding: EdgeInsets.all(24), child: Text('No matching collections.')),
+      ...matchingCollections.map((entry) {
         final cover =
             widget.state.favorites[widget.state.collectionCovers[entry.key]] ??
             entry.value
