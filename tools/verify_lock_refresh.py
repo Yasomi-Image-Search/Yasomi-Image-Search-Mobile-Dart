@@ -1,36 +1,58 @@
-"""Hosted refresh permits only the reviewed Engine revision and two security fixes."""
+"""Hosted curation: only reviewed Engine source and Serde 230 version/checksum triplet."""
 from pathlib import Path
+import json
 import re
 import subprocess
 import tomllib
+from urllib.request import Request, urlopen
 
-before = tomllib.loads(subprocess.check_output(["git", "show", "HEAD:rust/Cargo.lock"], text=True))
-after = tomllib.loads(Path("rust/Cargo.lock").read_text())
+before_text = subprocess.check_output(["git", "show", "HEAD:rust/Cargo.lock"], text=True)
+after_text = Path("rust/Cargo.lock").read_text()
+if before_text.split("[[package]]", 1)[0] != after_text.split("[[package]]", 1)[0]:
+    raise SystemExit("Lock header changed outside the reviewed curation")
+before = tomllib.loads(before_text)
+after = tomllib.loads(after_text)
 manifest = tomllib.loads(Path("rust/Cargo.toml").read_text())
-allowed = {"serde_json", "pin-project-lite", "yasomi-engine"}
+triplet = {"serde", "serde_core", "serde_derive"}
+allowed = triplet | {"yasomi-engine"}
 old_other = [p for p in before["package"] if p["name"] not in allowed]
 new_other = [p for p in after["package"] if p["name"] not in allowed]
 if old_other != new_other:
-    raise SystemExit("Unexpected dependency drift: inspect the resolver diff before accepting")
+    old = {(p["name"], p["version"]): p for p in old_other}
+    new = {(p["name"], p["version"]): p for p in new_other}
+    changed = sorted(key for key in old.keys() | new.keys() if old.get(key) != new.get(key))
+    raise SystemExit(f"Unexpected package/edge drift; review exact resolver diff: {changed}")
 for name, expected in [("serde_json", "1.0.157"), ("pin-project-lite", "0.2.19")]:
-    versions = [p["version"] for p in after["package"] if p["name"] == name]
-    if versions != [expected]:
-        raise SystemExit(f"Expected only {name}{expected}, found {versions}")
+    if [p["version"] for p in after["package"] if p["name"] == name] != [expected]:
+        raise SystemExit(f"Expected only {name} {expected}")
+if manifest["dependencies"]["serde"]["version"] != "1.0.230":
+    raise SystemExit("Wrapper must declare the reviewed Serde minimum 1.0.230")
+provenance = []
+for name in sorted(triplet):
+    old_rows = [p for p in before["package"] if p["name"] == name]
+    new_rows = [p for p in after["package"] if p["name"] == name]
+    if len(old_rows) != 1 or len(new_rows) != 1 or new_rows[0]["version"] != "1.0.230":
+        raise SystemExit(f"Expected exactly one {name} 1.0.230")
+    old, new = old_rows[0], new_rows[0]
+    if {k: v for k, v in old.items() if k not in {"version", "checksum"}} != {k: v for k, v in new.items() if k not in {"version", "checksum"}}:
+        raise SystemExit(f"{name} dependency/source/identity drift outside version/checksum")
+    url = f"https://crates.io/api/v1/crates/{name}/1.0.230"
+    request = Request(url, headers={"User-Agent": "Yasomi reviewed dependency metadata verification"})
+    with urlopen(request, timeout=30) as response:
+        version = json.load(response)["version"]
+    if version["num"] != "1.0.230" or version["yanked"] or new.get("checksum") != version["checksum"]:
+        raise SystemExit(f"{name} checksum/version/yank status does not match canonical metadata")
+    provenance.append({"crate": name, "version": version["num"], "checksum": version["checksum"], "yanked": version["yanked"], "metadata_url": url})
 engine = manifest["dependencies"]["yasomi-engine"]
 revision = engine["rev"]
-if not re.fullmatch(r"[a-f0-9]{40}", revision):
-    raise SystemExit("Engine must use a complete immutable revision")
+if engine["git"] != "https://github.com/Yasomi-Image-Search/Yasomi-Image-Search-Engine.git" or not re.fullmatch(r"[a-f0-9]{40}", revision):
+    raise SystemExit("Engine must use the reviewed organization repository and complete immutable revision")
+old_rows = [p for p in before["package"] if p["name"] == "yasomi-engine"]
+new_rows = [p for p in after["package"] if p["name"] == "yasomi-engine"]
 expected_source = f"git+{engine['git']}?rev={revision}#{revision}"
-old_engine = [p for p in before["package"] if p["name"] == "yasomi-engine"]
-new_engine = [p for p in after["package"] if p["name"] == "yasomi-engine"]
-if len(old_engine) != 1 or len(new_engine) != 1 or new_engine[0].get("source") != expected_source:
-    raise SystemExit("Locked engine does not match the reviewed manifest revision")
-expected_engine = {k: v for k, v in old_engine[0].items() if k != "source"}
-if revision == "dd3ecfc06cf04bad169537f0826d68cd5ac923e3":
-    expected_engine["dependencies"] = sorted(set(expected_engine["dependencies"]) | {"rustix"})
-    rustix = [p for p in after["package"] if p["name"] == "rustix"]
-    if len(rustix) != 1 or rustix[0]["version"] != "1.1.6":
-        raise SystemExit("Reviewed Android backend requires existing rustix1.1.6 only")
-if {k: v for k, v in new_engine[0].items() if k != "source"} != expected_engine:
-    raise SystemExit("Engine package/dependency shape changed outside reviewed Android rustix edge")
-print("Only reviewed Engine source, serde_json1.0.157 and pin-project-lite0.2.19 may differ")
+if len(old_rows) != 1 or len(new_rows) != 1 or new_rows[0].get("source") != expected_source:
+    raise SystemExit("Locked engine does not match the reviewed manifest")
+if {k: v for k, v in old_rows[0].items() if k != "source"} != {k: v for k, v in new_rows[0].items() if k != "source"}:
+    raise SystemExit("Engine package/dependency shape changed outside source revision")
+Path("serde-curation.json").write_text(json.dumps(provenance, indent=2) + "\n")
+print("Only reviewed Engine source and Serde/core/derive 230 version/checksum triplet changed")

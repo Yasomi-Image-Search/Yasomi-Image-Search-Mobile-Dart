@@ -1,4 +1,4 @@
-name: Refresh reviewed native security lock
+name: Refresh reviewed native dependency lock
 on:
   push:
     paths:
@@ -13,14 +13,20 @@ jobs:
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
       - run: rustup toolchain install 1.99.1 --profile minimal
-      - run: cargo +1.99.1 update --manifest-path rust/Cargo.toml --package serde_json --precise 1.0.157
-      - run: cargo +1.99.1 update --manifest-path rust/Cargo.toml --package pin-project-lite --precise 0.2.19
+      - run: cargo +1.99.1 update --manifest-path rust/Cargo.toml --package serde --precise 1.0.230
+      - run: cargo +1.99.1 update --manifest-path rust/Cargo.toml --package serde_core --precise 1.0.230
+      - run: cargo +1.99.1 update --manifest-path rust/Cargo.toml --package serde_derive --precise 1.0.230
       - run: python tools/verify_lock_refresh.py
-      - run: git diff --binary -- rust/Cargo.lock > native-lock.patch
-      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+      - run: cargo +1.99.1 metadata --locked --manifest-path rust/Cargo.toml --format-version 1 > native-metadata.json
+      - if: always()
+        run: git diff --binary -- rust/Cargo.lock > native-lock.patch
+      # Failed runs retain diagnostics only; their candidate locks are never approved.
+      - if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         with:
           name: native-serde-json-lock
           path: |
             rust/Cargo.lock
             native-lock.patch
+            serde-curation.json
           if-no-files-found: error

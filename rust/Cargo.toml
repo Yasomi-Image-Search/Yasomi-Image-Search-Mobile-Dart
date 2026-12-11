@@ -19,7 +19,7 @@ strip = "debuginfo"
 [dependencies]
 flutter_rust_bridge = "=2.11.1"
 serde_json = "1.0.157"
-serde = { version = "1", features = ["derive"] }
+serde = { version = "1.0.230", features = ["derive"] }
 tokio = { version = "1", features = ["rt"] }
 
 [lints.rust]
@@ -27,7 +27,7 @@ unexpected_cfgs = { level = "warn", check-cfg = ['cfg(frb_expand)'] }
 
 [dependencies.yasomi-engine]
 git = 'https://github.com/Yasomi-Image-Search/Yasomi-Image-Search-Engine.git'
-rev = '9b0b30f9457572479a0bfeba0f0d50bbcf5fec0c'
+rev = '90681c3527c982270c5d6ba9aed0256562ef2100'
 
 [dependencies.yasomi-installer]
 git = 'https://github.com/Yasomi-Image-Search/Yasomi-Image-Search-Installer.git'

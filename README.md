@@ -60,3 +60,5 @@ Public library snapshots share an 8 MiB complete-backup budget, including every 
 Local history supplies up to five matching query suggestions when Private search is off. Typing does not send a request; selecting a suggestion submits it. Collection names can be filtered locally. The source-preserving viewer supports additional images from a post and permitted favorite/collection/download actions.
 
 Media cards provide right-click and long-press menus using the existing source-aware viewer, favorite, collection, download and HTTPS URL actions. Restricted actions remain disabled. The viewer reads committed favorite membership after an action and displays library rejection feedback without an optimistic saved icon.
+
+Viewer and menu downloads acknowledge actual queue insertion; rejected metadata, templates, destinations and full queues do not claim acceptance or evict prior history. Each admitted job retains its prepared directory. Full attribution is available in a bounded selectable-text dialog while the normal viewer remains compact. [Benchmark schema 2](docs/BENCHMARK_CONTRACT.md) separates encoded thumbnail bytes from decode/paint timings.
