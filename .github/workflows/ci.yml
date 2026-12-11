@@ -69,6 +69,16 @@ jobs:
           flutter build apk --release
           flutter build apk --release --split-per-abi
           flutter build appbundle --release
+      - name: Export actual selected Android runtime compliance inputs
+        if: github.ref_name != 'fix/android-download-phase-probe' && github.ref_name != 'fix/android-atomic-publication-validation'
+        working-directory: client/android
+        run: ./gradlew :app:exportReleaseCompliance -Ptarget-platform=android-arm,android-arm64,android-x64
+      - if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: android-runtime-compliance
+          path: client/build/app/android-runtime-compliance/
+          if-no-files-found: warn
       - name: Verify native libraries in every Android package
         if: github.ref_name != 'fix/android-download-phase-probe' && github.ref_name != 'fix/android-atomic-publication-validation'
         working-directory: client

@@ -1,0 +1,176 @@
+// Actual release inputs only. Central packaging owns license-text/SBOM coverage decisions.
+import groovy.json.JsonOutput
+import groovy.json.JsonSlurper
+import java.security.MessageDigest
+import org.gradle.api.artifacts.component.ModuleComponentIdentifier
+import org.gradle.api.artifacts.component.ProjectComponentIdentifier
+import org.gradle.api.artifacts.result.ResolvedArtifactResult
+import org.gradle.api.artifacts.result.ResolvedDependencyResult
+import org.gradle.api.attributes.Category
+import org.gradle.api.attributes.DocsType
+import org.gradle.api.attributes.Usage
+import org.gradle.maven.MavenModule
+import org.gradle.maven.MavenPomArtifact
+
+tasks.register('exportReleaseCompliance') {
+    group = 'verification'
+    description = 'Export exact selected release runtime artifacts and published provenance, without claiming license coverage.'
+    dependsOn { configurations.getByName('releaseRuntimeClasspath').buildDependencies }
+    doLast {
+        def runtime = configurations.getByName('releaseRuntimeClasspath')
+        def buildRoot = project.layout.buildDirectory.get().asFile.canonicalFile
+        def output = new File(buildRoot, 'android-runtime-compliance')
+        if (output.canonicalFile.parentFile != buildRoot) {
+            throw new GradleException('Compliance output must remain in this project build directory')
+        }
+        if (output.exists() && !output.deleteDir()) {
+            throw new GradleException('Could not clear the owned compliance output directory')
+        }
+        output.mkdirs()
+        def digest = { File file ->
+            def hash = MessageDigest.getInstance('SHA-256')
+            file.withInputStream { input ->
+                byte[] buffer = new byte[65536]
+                int count
+                while ((count = input.read(buffer)) != -1) { hash.update(buffer, 0, count) }
+            }
+            hash.digest().encodeHex().toString()
+        }
+        def retain = { File file ->
+            if (!file.isFile() || file.length() > 512L * 1024 * 1024) {
+                throw new GradleException('Invalid or excessively large compliance input')
+            }
+            def sha = digest(file)
+            def name = file.name.replaceAll('[^A-Za-z0-9._-]', '_')
+            def relative = "files/${sha}/${name}"
+            def target = new File(output, relative)
+            target.parentFile.mkdirs()
+            if (!target.exists()) { java.nio.file.Files.copy(file.toPath(), target.toPath()) }
+            [path: relative.toString(), sha256: sha, bytes: file.length()]
+        }
+        def attributeMap = { container ->
+            def values = new TreeMap<String, String>()
+            container.keySet().each { key -> values[key.name] = String.valueOf(container.getAttribute(key)) }
+            values
+        }
+        def identity = { id ->
+            if (id instanceof ModuleComponentIdentifier) {
+                return [id: "maven:${id.group}:${id.module}:${id.version}".toString(), kind: 'maven', group: id.group, name: id.module, version: id.version]
+            }
+            if (id instanceof ProjectComponentIdentifier) {
+                return [id: "project:${id.buildTreePath}".toString(), kind: 'project', project_path: id.projectPath, build_tree_path: id.buildTreePath]
+            }
+            // File/opaque dependencies are explicit unresolved identities, never raw cache paths.
+            [id: "opaque:${id.class.simpleName}".toString(), kind: 'opaque', identity_status: 'unresolved']
+        }
+        def all = runtime.incoming.resolutionResult.allComponents.toList()
+        def binaries = [:].withDefault { [] }
+        runtime.incoming.artifacts.artifacts.each { artifact ->
+            binaries[artifact.id.componentIdentifier] << [file: retain(artifact.file), variant_attributes: attributeMap(artifact.variant.attributes)]
+        }
+        if (binaries.values().sum { it.size() } == 0) {
+            throw new GradleException('No selected release runtime artifacts were resolved')
+        }
+        // Preserve original published AAR/JARs as well as any transformed runtime views.
+        def published = [:].withDefault { [] }
+        runtime.resolvedConfiguration.resolvedArtifacts.each { artifact ->
+            published[artifact.id.componentIdentifier] << [file: retain(artifact.file), type: artifact.type, extension: artifact.extension, classifier: artifact.classifier]
+        }
+        def moduleIds = all.collect { it.id }.findAll { it instanceof ModuleComponentIdentifier }
+        def poms = [:].withDefault { [] }
+        if (!moduleIds.isEmpty()) {
+            // Maven POM metadata has no equivalent documentation variant; this query is metadata-only.
+            def query = dependencies.createArtifactResolutionQuery().forComponents(moduleIds).withArtifacts(MavenModule, MavenPomArtifact).execute()
+            query.resolvedComponents.each { component ->
+                component.getArtifacts(MavenPomArtifact).each { artifact ->
+                    if (artifact instanceof ResolvedArtifactResult) { poms[component.id] << retain(artifact.file) }
+                }
+            }
+        }
+        def sourceView = runtime.incoming.artifactView {
+            withVariantReselection()
+            lenient = true
+            componentFilter { it instanceof ModuleComponentIdentifier }
+            attributes {
+                attribute(Category.CATEGORY_ATTRIBUTE, objects.named(Category, Category.DOCUMENTATION))
+                attribute(DocsType.DOCS_TYPE_ATTRIBUTE, objects.named(DocsType, DocsType.SOURCES))
+                attribute(Usage.USAGE_ATTRIBUTE, objects.named(Usage, Usage.JAVA_RUNTIME))
+            }
+        }
+        def sources = [:].withDefault { [] }
+        sourceView.artifacts.artifacts.each { artifact -> sources[artifact.id.componentIdentifier] << retain(artifact.file) }
+        def repository = rootProject.projectDir.parentFile.canonicalFile
+        def pluginFile = new File(repository, '.flutter-plugins-dependencies')
+        def pluginRows = pluginFile.isFile() ? new JsonSlurper().parse(pluginFile).plugins.android : []
+        def plugins = pluginRows.collectEntries { [(it.name): it] }
+        def noticeFiles = { File directory ->
+            if (!directory.isDirectory()) { return [] }
+            fileTree(directory) {
+                include '**/LICENSE*', '**/LICENCE*', '**/NOTICE*', '**/COPYING*', '**/COPYRIGHT*', '**/license*', '**/notice*'
+                exclude '**/.git/**', '**/.dart_tool/**', '**/.gradle/**', '**/build/**'
+            }.files.sort { it.path }.collect { file ->
+                [source_relative_path: directory.toPath().relativize(file.toPath()).toString().replace('\\', '/'), file: retain(file)]
+            }
+        }
+        def rows = all.collect { component ->
+            def row = identity(component.id)
+            row.variants = component.variants.collect { [name: it.displayName, attributes: attributeMap(it.attributes)] }
+            row.dependencies = component.dependencies.findAll { it instanceof ResolvedDependencyResult }.collect { identity(it.selected.id).id }.unique().sort()
+            row.artifacts = binaries[component.id]
+            row.published_artifacts = published[component.id]
+            row.pom_artifacts = poms[component.id]
+            row.pom_status = row.pom_artifacts.isEmpty() ? 'not_resolved' : 'resolved'
+            row.source_artifacts = sources[component.id]
+            row.source_status = row.source_artifacts.isEmpty() ? 'not_resolved' : 'resolved'
+            if (component.id instanceof ProjectComponentIdentifier) {
+                def name = component.id.projectPath.tokenize(':').last()
+                def plugin = plugins[name]
+                if (plugin != null) {
+                    def folder = new File(plugin.path).canonicalFile
+                    def spec = new File(folder, 'pubspec.yaml')
+                    row.pub_plugin = [name: name, pubspec: spec.isFile() ? retain(spec) : null, notices: noticeFiles(folder), provenance_kind: folder.toPath().startsWith(repository.toPath()) ? 'repository_project' : 'pub_package']
+                } else {
+                    row.project_source = component.id.projectPath == project.path ? 'this_repository' : 'unmapped_project'
+                }
+            }
+            row
+        }.sort { it.id }
+        def local = new Properties()
+        rootProject.file('local.properties').withInputStream { local.load(it) }
+        def sdk = new File(local.getProperty('flutter.sdk')).canonicalFile
+        def engineStamp = new File(sdk, 'bin/cache/engine.stamp')
+        def engineVersion = new File(sdk, 'bin/internal/engine.version')
+        def sdkNotices = []
+        [new File(sdk, 'LICENSE'), new File(sdk, 'bin/cache/dart-sdk/LICENSE')].findAll { it.isFile() }.each { file ->
+            sdkNotices << [sdk_relative_path: sdk.toPath().relativize(file.toPath()).toString().replace('\\', '/'), file: retain(file)]
+        }
+        def engineRoot = new File(sdk, 'bin/cache/artifacts/engine')
+        if (engineRoot.isDirectory()) {
+            fileTree(engineRoot) {
+                include 'android*/**/LICENSE*', 'android*/**/NOTICE*', 'android*/LICENSE*', 'android*/NOTICE*'
+            }.files.sort { it.path }.each { file ->
+                sdkNotices << [sdk_relative_path: sdk.toPath().relativize(file.toPath()).toString().replace('\\', '/'), file: retain(file)]
+            }
+        }
+        def sourceCommit = System.getenv('GITHUB_SHA') ?: providers.exec {
+            workingDir(repository)
+            commandLine('git', 'rev-parse', 'HEAD')
+        }.standardOutput.asText.get().trim()
+        if (!(sourceCommit ==~ '[a-f0-9]{40}')) { throw new GradleException('Missing exact producer source identity') }
+        def flutterCommit = providers.exec {
+            workingDir(sdk)
+            commandLine('git', 'rev-parse', 'HEAD')
+        }.standardOutput.asText.get().trim()
+        def android = project.extensions.getByName('android')
+        def report = [schema: 1, source_commit: sourceCommit, configuration: 'releaseRuntimeClasspath',
+            gradle_version: gradle.gradleVersion, requested_attributes: attributeMap(runtime.attributes),
+            components: rows, unresolved_source_failures: sourceView.artifacts.failures.collect { [type: it.class.name] },
+            pubspec_lock: retain(new File(repository, 'pubspec.lock')),
+            project_notices: [new File(repository, 'LICENSE')].findAll { it.isFile() }.collect { retain(it) },
+            flutter_sdk: [revision: flutterCommit, engine_stamp: engineStamp.isFile() ? engineStamp.text.trim() : null,
+                engine_revision: engineVersion.isFile() ? engineVersion.text.trim() : null, notices: sdkNotices],
+            os_provided: [[id: 'android-framework', compile_sdk: android.compileSdk, min_sdk: android.defaultConfig.minSdk, target_sdk: android.defaultConfig.targetSdk, not_packaged: true]]]
+        new File(output, 'runtime.json').text = JsonOutput.prettyPrint(JsonOutput.toJson(report)) + '\n'
+        logger.lifecycle("Exported scoped release compliance inventory: ${rows.size()} selected components")
+    }
+}

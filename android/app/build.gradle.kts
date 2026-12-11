@@ -63,3 +63,5 @@ flutter {
 
 // Latest stable Core compatible with this pinned API36 toolchain; 1.18+ requires36.1.
 dependencies { implementation("androidx.core:core:1.17.0") }
+// Scoped release inventory; central packaging validates all applicable license bodies.
+apply(from = rootProject.file("runtime-compliance.gradle"))
