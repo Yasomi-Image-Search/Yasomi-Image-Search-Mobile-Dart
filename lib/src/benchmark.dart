@@ -52,6 +52,8 @@ extension _NativeWorkflowBenchmark on _YasomiAppState {
     final output = File(widget.benchmarkOutput!).absolute;
     final metrics = <String, dynamic>{
       'workload': 'Openverse moon, safeOnly=true, 20 results, thumbnail, viewer, favorite, collection, permitted download, backup/restore, local history',
+      'schema_version': 2,
+      'workload_id': 'yasomi-openverse-moon-full-v1',
       'controller_workflow': true,
       'metric_definitions': {
         'search_first_response_ms': 'Elapsed from search request start until the client receives normalized results, before UI publication.',
@@ -133,8 +135,9 @@ extension _NativeWorkflowBenchmark on _YasomiAppState {
                 favorite: favorite,
                 isSaved: isFavorite,
                 favoriteError: () => storageError,
+              downloadError: () => storageError,
                 collection: (item) => addToCollection(context, item),
-                download: (item) => queueDownload(item, engine),
+                enqueue: (item) => queueDownload(item, engine),
                 saved: favorites.keys.toSet(),
                 cardWidth: cardWidth,
               ),
@@ -154,8 +157,9 @@ extension _NativeWorkflowBenchmark on _YasomiAppState {
               favorite: favorite,
               isSaved: isFavorite,
               favoriteError: () => storageError,
+              downloadError: () => storageError,
               collection: (item) => addToCollection(context, item),
-              download: (item) => queueDownload(item, engine),
+              enqueue: (item) => queueDownload(item, engine),
             ),
           ),
         ),
@@ -182,7 +186,9 @@ extension _NativeWorkflowBenchmark on _YasomiAppState {
         (item) => item['download_allowed'] == true,
       );
       final downloadWatch = Stopwatch()..start();
-      await queueDownload(downloadable, engine);
+      if (!await queueDownload(downloadable, engine)) {
+        throw StateError(storageError ?? 'The permitted download was not queued');
+      }
       while (downloads.first['status'] == 'Queued' ||
           downloads.first['status'] == 'Downloading') {
         if (downloadWatch.elapsed > const Duration(seconds: 35)) {

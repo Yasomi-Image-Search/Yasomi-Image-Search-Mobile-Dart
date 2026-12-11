@@ -51,7 +51,22 @@ String? _favoriteOutcome(
   }
 }
 
-void _showFavoriteOutcome(BuildContext context, String? feedback) {
+Future<String> _downloadOutcome(Json media, Future<bool> Function(Json)? enqueue, void Function(Json)? download, String? Function()? error) async {
+  try {
+    if (enqueue != null) {
+      final accepted = await enqueue(media);
+      return accepted ? 'Added to download queue.' : error?.call() ?? 'Download was not added to the queue.';
+    }
+    if (download != null) {
+      download(media);
+      return 'Download requested. Check Downloads for its status.';
+    }
+    return 'Downloads are unavailable in this view.';
+  } catch (_) {
+    return 'The download could not be queued.';
+  }
+}
+void _showMediaOutcome(BuildContext context, String? feedback) {
   if (!context.mounted || feedback == null) {
     return;
   }
@@ -391,57 +406,70 @@ class _YasomiAppState extends ConsumerState<YasomiApp> {
     });
   }
 
-  Future<void> queueDownload(Json media, Engine engine) async {
+  Future<bool> queueDownload(Json media, Engine engine) async {
     await preferenceReady;
-    if (!mounted || prefs == null) return;
-    if (!permittedLibraryMedia(media) ||
-        media['download_allowed'] != true ||
-        media['provider'] == 'giphy') {
-      return;
+    if (!mounted) {
+      return false;
     }
+    bool reject(String message) {
+      if (mounted) {
+        setState(() => storageError = message);
+      }
+      return false;
+    }
+    if (prefs == null) {
+      return reject(storageError ?? 'Local preferences are unavailable; download not queued.');
+    }
+    if (!permittedLibraryMedia(media) || media['download_allowed'] != true) {
+      return reject('This source does not permit image downloads.');
+    }
+    if (publicHttps(media['original_url'] as String?) == null) {
+      return reject('No permitted original image URL is available.');
+    }
+    final id = '${DateTime.now().microsecondsSinceEpoch}-${downloadSequence++}';
     late final Json selected;
+    late final String filename;
+    late final String directory;
     try {
       selected = selectedDownloadMedia(media);
+      filename = downloadFilename(selected, filenameTemplate, DateTime.now(), id);
+      directory = await downloadRoot();
     } on FormatException catch (error) {
-      setState(() => storageError = error.message);
-      return;
+      return reject(error.message);
+    } catch (_) {
+      return reject('The download destination could not be prepared. Choose a valid directory in Settings.');
     }
+    if (!mounted) {
+      return false;
+    }
+    Json? evict;
     if (downloads.length >= 200) {
       final terminal = downloads.lastWhere(
-        (job) =>
-            !['Queued', 'Downloading', 'Cancelling'].contains(job['status']),
+        (job) => !['Queued', 'Downloading', 'Cancelling'].contains(job['status']),
         orElse: () => {},
       );
       if (terminal.isEmpty) {
-        setState(
-          () => storageError =
-              'Download queue is full. Finish or cancel pending jobs first.',
-        );
-        return;
+        return reject('Download queue is full. Finish or cancel pending jobs first.');
       }
-      downloads.remove(terminal);
+      evict = terminal;
     }
-    final id = '${DateTime.now().microsecondsSinceEpoch}-${downloadSequence++}';
-    final filename = downloadFilename(
-      media,
-      filenameTemplate,
-      DateTime.now(),
-      id,
-    );
     final job = <String, dynamic>{
-      'id': id,
-      'media': selected,
-      'status': 'Queued',
-      'bytes': 0,
-      'filename': filename,
+      'id': id, 'media': selected, 'status': 'Queued', 'bytes': 0,
+      'filename': filename, 'directory': directory,
     };
     setState(() {
+      if (evict != null) {
+        downloads.remove(evict);
+      }
       downloads.insert(0, job);
+      storageError = null;
     });
     await save();
-    unawaited(runDownloads(engine));
+    if (mounted) {
+      unawaited(runDownloads(engine));
+    }
+    return true;
   }
-
   Future<void> runDownloads(Engine engine) async {
     Future<void> worker() async {
       try {
@@ -453,7 +481,7 @@ class _YasomiAppState extends ConsumerState<YasomiApp> {
           setState(() => job['status'] = 'Downloading');
           Timer? poll;
           try {
-            final directory = await downloadRoot();
+            final directory = job['directory'] as String? ?? await downloadRoot();
             if (job['status'] == 'Cancelling') {
               throw StateError('Download cancelled');
             }
@@ -2320,9 +2348,10 @@ class _SearchPageState extends ConsumerState<_SearchPage> {
                             saved: widget.state.favorites.keys.toSet(),
                             isSaved: widget.state.isFavorite,
                             favoriteError: () => widget.state.storageError,
+            downloadError: () => widget.state.storageError,
                             collection: (item) =>
                                 widget.state.addToCollection(context, item),
-                            download: (item) => widget.state.queueDownload(
+                            enqueue: (item) => widget.state.queueDownload(
                               item,
                               ref.read(engineProvider),
                             ),
@@ -2359,6 +2388,8 @@ class MediaGrid extends StatelessWidget {
     this.favoriteError,
     this.collection,
     this.download,
+    this.enqueue,
+    this.downloadError,
     this.presentation = 'masonry',
     this.cardWidth = 260,
     this.filtersActive = false,
@@ -2370,6 +2401,8 @@ class MediaGrid extends StatelessWidget {
   final Set<String> saved;
   final void Function(Json)? collection;
   final void Function(Json)? download;
+  final Future<bool> Function(Json)? enqueue;
+  final String? Function()? downloadError;
   final String presentation;
   final int cardWidth;
   final bool filtersActive;
@@ -2384,6 +2417,8 @@ class MediaGrid extends StatelessWidget {
             favorite: favorite,
             collection: collection,
             download: download,
+        enqueue: enqueue,
+        downloadError: downloadError,
             isSaved: isSaved,
             favoriteError: favoriteError,
           ),
@@ -2424,7 +2459,7 @@ class MediaGrid extends StatelessWidget {
         PopupMenuItem(
           value: 'download',
           enabled:
-              stored && item['download_allowed'] == true && download != null,
+              stored && item['download_allowed'] == true && image != null && (enqueue != null || download != null),
           child: const Text('Download image'),
         ),
         PopupMenuItem(
@@ -2466,8 +2501,9 @@ class MediaGrid extends StatelessWidget {
           }
           break;
         case 'download':
-          if (permittedLibraryMedia(item) && item['download_allowed'] == true) {
-            download?.call(item);
+          if (permittedLibraryMedia(item) && item['download_allowed'] == true && publicHttps(item['original_url'] as String?) != null) {
+            final feedback = await _downloadOutcome(item, enqueue, download, downloadError);
+            _showMediaOutcome(context, feedback);
           }
           break;
         case 'copy_source':
@@ -2528,6 +2564,8 @@ class MediaGrid extends StatelessWidget {
         favoriteError: favoriteError,
         collection: collection,
         download: download,
+        enqueue: enqueue,
+        downloadError: downloadError,
       );
       if (presentation == 'tabs') {
         return DefaultTabController(
@@ -2705,6 +2743,8 @@ class MediaViewer extends StatefulWidget {
     this.favoriteError,
     this.collection,
     this.download,
+    this.enqueue,
+    this.downloadError,
     this.gallery = const [],
   });
   final Json item;
@@ -2714,6 +2754,8 @@ class MediaViewer extends StatefulWidget {
   final String? Function()? favoriteError;
   final void Function(Json)? collection;
   final void Function(Json)? download;
+  final Future<bool> Function(Json)? enqueue;
+  final String? Function()? downloadError;
   @override
   State<MediaViewer> createState() => _MediaViewerState();
 }
@@ -2726,6 +2768,7 @@ class _MediaViewerState extends State<MediaViewer> {
   static bool sameItem(Json a, Json b) =>
       a['provider'] == b['provider'] && a['id'] == b['id'];
   bool fullscreen = false;
+  bool preparingDownload = false;
   final focus = FocusNode();
   @override
   void initState() {
@@ -2796,6 +2839,30 @@ class _MediaViewerState extends State<MediaViewer> {
     }
   }
 
+  Future<void> _showFullAttribution(String credit) => showDialog<void>(
+    context: context,
+    builder: (dialogContext) => AlertDialog(
+      title: const Text('Full attribution'),
+      content: SizedBox(
+        width: 560,
+        height: MediaQuery.sizeOf(dialogContext).height * 0.55,
+        child: SingleChildScrollView(primary: false, child: SelectableText(credit)),
+      ),
+      actions: [TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('Close'))],
+    ),
+  );
+  Future<void> _enqueueDownload(Json media) async {
+    if (preparingDownload) {
+      return;
+    }
+    setState(() => preparingDownload = true);
+    final feedback = await _downloadOutcome(media, widget.enqueue, widget.download, widget.downloadError);
+    if (!mounted) {
+      return;
+    }
+    setState(() => preparingDownload = false);
+    _showMediaOutcome(context, feedback);
+  }
   void _toggleFavorite(Json item) {
     final action = widget.favorite;
     if (action == null) {
@@ -2811,7 +2878,7 @@ class _MediaViewerState extends State<MediaViewer> {
       return;
     }
     setState(() {});
-    _showFavoriteOutcome(context, feedback);
+    _showMediaOutcome(context, feedback);
   }
 
   @override
@@ -2820,6 +2887,7 @@ class _MediaViewerState extends State<MediaViewer> {
     final favorite = widget.favorite;
     final collection = widget.collection;
     final download = widget.download;
+    final enqueue = widget.enqueue;
     final images = postImageUrls(item);
     final imageUrl = images.isEmpty ? null : images[postIndex];
     final image = imageUrl == null ? null : publicHttps(imageUrl);
@@ -2966,11 +3034,21 @@ class _MediaViewerState extends State<MediaViewer> {
                           '${item['author'] ?? 'Unknown creator'} · ${item['license'] ?? 'License not supplied'}',
                         ),
                         if (item['attribution'] != null)
-                          Text(
-                            item['attribution'] as String,
-                            maxLines: 3,
-                            overflow: TextOverflow.ellipsis,
-                            textAlign: TextAlign.center,
+                          Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Expanded(child: Text(
+                                item['attribution'] as String,
+                                maxLines: 3,
+                                overflow: TextOverflow.ellipsis,
+                                textAlign: TextAlign.center,
+                              )),
+                              IconButton(
+                                tooltip: 'Read full attribution',
+                                onPressed: () => _showFullAttribution(item['attribution'] as String),
+                                icon: const Icon(Icons.description_outlined),
+                              ),
+                            ],
                           ),
                         if (selectedMedia['width'] != null &&
                             selectedMedia['height'] != null)
@@ -3044,23 +3122,17 @@ class _MediaViewerState extends State<MediaViewer> {
                                 ),
                                 label: const Text('Collection'),
                               ),
-                            if (download != null &&
+                            if ((enqueue != null || download != null) &&
+                                permittedLibraryMedia(item) &&
                                 selectedMedia['download_allowed'] == true &&
                                 publicHttps(
                                       selectedMedia['original_url'] as String?,
                                     ) !=
                                     null)
                               TextButton.icon(
-                                onPressed: () {
-                                  download(selectedMedia);
-                                  ScaffoldMessenger.of(context).showSnackBar(
-                                    const SnackBar(
-                                      content: Text('Added to download queue'),
-                                    ),
-                                  );
-                                },
+                                onPressed: preparingDownload ? null : () => _enqueueDownload(selectedMedia),
                                 icon: const Icon(Icons.download),
-                                label: const Text('Download'),
+                                label: Text(preparingDownload ? 'Preparing download…' : 'Download'),
                               ),
                             TextButton.icon(
                               onPressed: image == null
@@ -3153,12 +3225,13 @@ class _LibraryItemsPageState extends State<_LibraryItemsPage> {
             saved: widget.state.favorites.keys.toSet(),
             isSaved: widget.state.isFavorite,
             favoriteError: () => widget.state.storageError,
+            downloadError: () => widget.state.storageError,
             favorite: (item) {
               widget.state.favorite(item);
               setState(() {});
             },
             collection: (item) => widget.state.addToCollection(context, item),
-            download: (item) => widget.state.queueDownload(item, widget.engine),
+            enqueue: (item) => widget.state.queueDownload(item, widget.engine),
           ),
         ),
       ],
