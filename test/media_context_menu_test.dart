@@ -49,17 +49,29 @@ Future<void> rightClick(WidgetTester tester) async {
 }
 
 void main() {
-  testWidgets('a preview-only record cannot offer an original download', (tester) async {
+  testWidgets('a preview-only record cannot offer an original download', (
+    tester,
+  ) async {
     await tester.pumpWidget(harness(menuMedia(), (_, _) {}));
     await tester.pumpAndSettle();
     await rightClick(tester);
-    expect(tester.widget<PopupMenuItem<String>>(find.widgetWithText(PopupMenuItem<String>, 'Download image')).enabled, isFalse);
+    expect(
+      tester
+          .widget<PopupMenuItem<String>>(
+            find.widgetWithText(PopupMenuItem<String>, 'Download image'),
+          )
+          .enabled,
+      isFalse,
+    );
   });
 
   testWidgets(
     'secondary-click actions retain the selected source and all grouped credits',
     (tester) async {
-      final first = {...menuMedia(), 'original_url': 'https://images.example.org/context.jpg'};
+      final first = {
+        ...menuMedia(),
+        'original_url': 'https://images.example.org/context.jpg',
+      };
       final alternate = {
         ...first,
         'provider': 'wikimedia',

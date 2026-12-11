@@ -51,11 +51,18 @@ String? _favoriteOutcome(
   }
 }
 
-Future<String> _downloadOutcome(Json media, Future<bool> Function(Json)? enqueue, void Function(Json)? download, String? Function()? error) async {
+Future<String> _downloadOutcome(
+  Json media,
+  Future<bool> Function(Json)? enqueue,
+  void Function(Json)? download,
+  String? Function()? error,
+) async {
   try {
     if (enqueue != null) {
       final accepted = await enqueue(media);
-      return accepted ? 'Added to download queue.' : error?.call() ?? 'Download was not added to the queue.';
+      return accepted
+          ? 'Added to download queue.'
+          : error?.call() ?? 'Download was not added to the queue.';
     }
     if (download != null) {
       download(media);
@@ -66,6 +73,7 @@ Future<String> _downloadOutcome(Json media, Future<bool> Function(Json)? enqueue
     return 'The download could not be queued.';
   }
 }
+
 void _showMediaOutcome(BuildContext context, String? feedback) {
   if (!context.mounted || feedback == null) {
     return;
@@ -417,8 +425,12 @@ class _YasomiAppState extends ConsumerState<YasomiApp> {
       }
       return false;
     }
+
     if (prefs == null) {
-      return reject(storageError ?? 'Local preferences are unavailable; download not queued.');
+      return reject(
+        storageError ??
+            'Local preferences are unavailable; download not queued.',
+      );
     }
     if (!permittedLibraryMedia(media) || media['download_allowed'] != true) {
       return reject('This source does not permit image downloads.');
@@ -432,12 +444,19 @@ class _YasomiAppState extends ConsumerState<YasomiApp> {
     late final String directory;
     try {
       selected = selectedDownloadMedia(media);
-      filename = downloadFilename(selected, filenameTemplate, DateTime.now(), id);
+      filename = downloadFilename(
+        selected,
+        filenameTemplate,
+        DateTime.now(),
+        id,
+      );
       directory = await downloadRoot();
     } on FormatException catch (error) {
       return reject(error.message);
     } catch (_) {
-      return reject('The download destination could not be prepared. Choose a valid directory in Settings.');
+      return reject(
+        'The download destination could not be prepared. Choose a valid directory in Settings.',
+      );
     }
     if (!mounted) {
       return false;
@@ -445,17 +464,24 @@ class _YasomiAppState extends ConsumerState<YasomiApp> {
     Json? evict;
     if (downloads.length >= 200) {
       final terminal = downloads.lastWhere(
-        (job) => !['Queued', 'Downloading', 'Cancelling'].contains(job['status']),
+        (job) =>
+            !['Queued', 'Downloading', 'Cancelling'].contains(job['status']),
         orElse: () => {},
       );
       if (terminal.isEmpty) {
-        return reject('Download queue is full. Finish or cancel pending jobs first.');
+        return reject(
+          'Download queue is full. Finish or cancel pending jobs first.',
+        );
       }
       evict = terminal;
     }
     final job = <String, dynamic>{
-      'id': id, 'media': selected, 'status': 'Queued', 'bytes': 0,
-      'filename': filename, 'directory': directory,
+      'id': id,
+      'media': selected,
+      'status': 'Queued',
+      'bytes': 0,
+      'filename': filename,
+      'directory': directory,
     };
     setState(() {
       if (evict != null) {
@@ -470,6 +496,7 @@ class _YasomiAppState extends ConsumerState<YasomiApp> {
     }
     return true;
   }
+
   Future<void> runDownloads(Engine engine) async {
     Future<void> worker() async {
       try {
@@ -481,7 +508,8 @@ class _YasomiAppState extends ConsumerState<YasomiApp> {
           setState(() => job['status'] = 'Downloading');
           Timer? poll;
           try {
-            final directory = job['directory'] as String? ?? await downloadRoot();
+            final directory =
+                job['directory'] as String? ?? await downloadRoot();
             if (job['status'] == 'Cancelling') {
               throw StateError('Download cancelled');
             }
@@ -2348,7 +2376,7 @@ class _SearchPageState extends ConsumerState<_SearchPage> {
                             saved: widget.state.favorites.keys.toSet(),
                             isSaved: widget.state.isFavorite,
                             favoriteError: () => widget.state.storageError,
-            downloadError: () => widget.state.storageError,
+                            downloadError: () => widget.state.storageError,
                             collection: (item) =>
                                 widget.state.addToCollection(context, item),
                             enqueue: (item) => widget.state.queueDownload(
@@ -2417,8 +2445,8 @@ class MediaGrid extends StatelessWidget {
             favorite: favorite,
             collection: collection,
             download: download,
-        enqueue: enqueue,
-        downloadError: downloadError,
+            enqueue: enqueue,
+            downloadError: downloadError,
             isSaved: isSaved,
             favoriteError: favoriteError,
           ),
@@ -2459,7 +2487,10 @@ class MediaGrid extends StatelessWidget {
         PopupMenuItem(
           value: 'download',
           enabled:
-              stored && item['download_allowed'] == true && image != null && (enqueue != null || download != null),
+              stored &&
+              item['download_allowed'] == true &&
+              image != null &&
+              (enqueue != null || download != null),
           child: const Text('Download image'),
         ),
         PopupMenuItem(
@@ -2501,8 +2532,15 @@ class MediaGrid extends StatelessWidget {
           }
           break;
         case 'download':
-          if (permittedLibraryMedia(item) && item['download_allowed'] == true && publicHttps(item['original_url'] as String?) != null) {
-            final feedback = await _downloadOutcome(item, enqueue, download, downloadError);
+          if (permittedLibraryMedia(item) &&
+              item['download_allowed'] == true &&
+              publicHttps(item['original_url'] as String?) != null) {
+            final feedback = await _downloadOutcome(
+              item,
+              enqueue,
+              download,
+              downloadError,
+            );
             _showMediaOutcome(context, feedback);
           }
           break;
@@ -2846,9 +2884,17 @@ class _MediaViewerState extends State<MediaViewer> {
       content: SizedBox(
         width: 560,
         height: MediaQuery.sizeOf(dialogContext).height * 0.55,
-        child: SingleChildScrollView(primary: false, child: SelectableText(credit)),
+        child: SingleChildScrollView(
+          primary: false,
+          child: SelectableText(credit),
+        ),
       ),
-      actions: [TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('Close'))],
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(dialogContext),
+          child: const Text('Close'),
+        ),
+      ],
     ),
   );
   Future<void> _enqueueDownload(Json media) async {
@@ -2856,13 +2902,19 @@ class _MediaViewerState extends State<MediaViewer> {
       return;
     }
     setState(() => preparingDownload = true);
-    final feedback = await _downloadOutcome(media, widget.enqueue, widget.download, widget.downloadError);
+    final feedback = await _downloadOutcome(
+      media,
+      widget.enqueue,
+      widget.download,
+      widget.downloadError,
+    );
     if (!mounted) {
       return;
     }
     setState(() => preparingDownload = false);
     _showMediaOutcome(context, feedback);
   }
+
   void _toggleFavorite(Json item) {
     final action = widget.favorite;
     if (action == null) {
@@ -3037,15 +3089,19 @@ class _MediaViewerState extends State<MediaViewer> {
                           Row(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Expanded(child: Text(
-                                item['attribution'] as String,
-                                maxLines: 3,
-                                overflow: TextOverflow.ellipsis,
-                                textAlign: TextAlign.center,
-                              )),
+                              Expanded(
+                                child: Text(
+                                  item['attribution'] as String,
+                                  maxLines: 3,
+                                  overflow: TextOverflow.ellipsis,
+                                  textAlign: TextAlign.center,
+                                ),
+                              ),
                               IconButton(
                                 tooltip: 'Read full attribution',
-                                onPressed: () => _showFullAttribution(item['attribution'] as String),
+                                onPressed: () => _showFullAttribution(
+                                  item['attribution'] as String,
+                                ),
                                 icon: const Icon(Icons.description_outlined),
                               ),
                             ],
@@ -3130,9 +3186,15 @@ class _MediaViewerState extends State<MediaViewer> {
                                     ) !=
                                     null)
                               TextButton.icon(
-                                onPressed: preparingDownload ? null : () => _enqueueDownload(selectedMedia),
+                                onPressed: preparingDownload
+                                    ? null
+                                    : () => _enqueueDownload(selectedMedia),
                                 icon: const Icon(Icons.download),
-                                label: Text(preparingDownload ? 'Preparing download…' : 'Download'),
+                                label: Text(
+                                  preparingDownload
+                                      ? 'Preparing download…'
+                                      : 'Download',
+                                ),
                               ),
                             TextButton.icon(
                               onPressed: image == null

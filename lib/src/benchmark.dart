@@ -135,7 +135,7 @@ extension _NativeWorkflowBenchmark on _YasomiAppState {
                 favorite: favorite,
                 isSaved: isFavorite,
                 favoriteError: () => storageError,
-              downloadError: () => storageError,
+                downloadError: () => storageError,
                 collection: (item) => addToCollection(context, item),
                 enqueue: (item) => queueDownload(item, engine),
                 saved: favorites.keys.toSet(),
@@ -187,7 +187,9 @@ extension _NativeWorkflowBenchmark on _YasomiAppState {
       );
       final downloadWatch = Stopwatch()..start();
       if (!await queueDownload(downloadable, engine)) {
-        throw StateError(storageError ?? 'The permitted download was not queued');
+        throw StateError(
+          storageError ?? 'The permitted download was not queued',
+        );
       }
       while (downloads.first['status'] == 'Queued' ||
           downloads.first['status'] == 'Downloading') {
