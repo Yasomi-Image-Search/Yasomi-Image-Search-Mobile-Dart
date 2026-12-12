@@ -1135,11 +1135,11 @@ class _HomeState extends ConsumerState<_Home> {
           TextButton(
             onPressed: () async {
               await Clipboard.setData(ClipboardData(text: text));
-                if (context.mounted) {
+              if (context.mounted) {
                 ScaffoldMessenger.of(context).showSnackBar(
                   const SnackBar(content: Text('Diagnostics copied.')),
                 );
-                }
+              }
             },
             child: const Text('Copy diagnostics'),
           ),
