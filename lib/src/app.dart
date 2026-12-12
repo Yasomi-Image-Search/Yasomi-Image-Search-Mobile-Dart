@@ -1338,8 +1338,9 @@ class _HomeState extends ConsumerState<_Home> {
                   .map((n) => DropdownMenuItem(value: n, child: Text('$n')))
                   .toList(),
               onChanged: (value) {
-                if (value != null)
+                if (value != null) {
                   widget.state.updatePreferences({'searchConcurrency': value});
+                }
               },
             ),
           ),
