@@ -28,3 +28,8 @@ queries the stored MediaStore relative path, checks original bytes, exports a
 legacy flat fixture, and rejects a different provider, traversal identifier, URI,
 wrong receipt and a valid image outside the allowed root. New checks are not a
 successful qualification until their exact hosted source gate passes.
+Path construction follows the [Dart directory URI contract](https://api.dart.dev/dart-io/Directory/uri.html).
+Completed-file proof uses [filesystem object identity](https://api.dart.dev/dart-io/FileSystemEntity/identical.html)
+instead of string equality, because native receipts canonicalize paths and OS
+aliases can spell the same directory differently. Android gallery placement uses
+[MediaStore RELATIVE_PATH](https://developer.android.com/reference/android/provider/MediaStore.MediaColumns#RELATIVE_PATH).
