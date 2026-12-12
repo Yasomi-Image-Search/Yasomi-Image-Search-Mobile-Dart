@@ -2520,7 +2520,7 @@ class MediaGrid extends StatelessWidget {
           break;
         case 'favorite':
           if (permittedLibraryMedia(item)) {
-            _showFavoriteOutcome(
+            _showMediaOutcome(
               context,
               _favoriteOutcome(item, favorite, isSaved, favoriteError),
             );
@@ -2541,7 +2541,9 @@ class MediaGrid extends StatelessWidget {
               download,
               downloadError,
             );
-            _showMediaOutcome(context, feedback);
+            if (context.mounted) {
+              _showMediaOutcome(context, feedback);
+            }
           }
           break;
         case 'copy_source':

@@ -162,7 +162,19 @@ tasks.register('exportReleaseCompliance') {
             commandLine('git', 'rev-parse', 'HEAD')
         }.standardOutput.asText.get().trim()
         def android = project.extensions.getByName('android')
+        def outputRoot = new File(buildRoot, 'outputs')
+        def packageFiles = fileTree(new File(outputRoot, 'flutter-apk')) { include '*-release.apk' }.files +
+            fileTree(new File(outputRoot, 'bundle/release')) { include '*.aab' }.files
+        if (packageFiles.size() != 5) {
+            throw new GradleException('Compliance binding requires universal APK, three ABI APKs and one AAB')
+        }
+        def packages = packageFiles.sort { it.name }.collect { file ->
+            [artifact_name: 'android-flutter-unsigned-intermediate',
+             artifact_path: outputRoot.toPath().relativize(file.toPath()).toString().replace(File.separator, '/'),
+             sha256: digest(file), bytes: file.length()]
+        }
         def report = [schema: 1, source_commit: sourceCommit, configuration: 'releaseRuntimeClasspath',
+            packages: packages,
             gradle_version: gradle.gradleVersion, requested_attributes: attributeMap(runtime.attributes),
             components: rows, unresolved_source_failures: sourceView.artifacts.failures.collect { [type: it.class.name] },
             pubspec_lock: retain(new File(repository, 'pubspec.lock')),
