@@ -28,8 +28,12 @@ void main() {
           'R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAAh+QQBAAAAACwAAAAAAQABAAACAUQAOw==',
         ),
       );
-      final legacy = File('${root.path}/legacy-${source.uri.pathSegments.last}');
-      final outside = File('${root.parent.path}/outside-${source.uri.pathSegments.last}');
+      final legacy = File(
+        '${root.path}/legacy-${source.uri.pathSegments.last}',
+      );
+      final outside = File(
+        '${root.parent.path}/outside-${source.uri.pathSegments.last}',
+      );
       await legacy.writeAsBytes(await source.readAsBytes());
       await outside.writeAsBytes(await source.readAsBytes());
       final job = <String, dynamic>{
@@ -91,10 +95,7 @@ void main() {
           {...downloadExportArguments(job), 'provider': 'met'},
           {...downloadExportArguments(job), 'sha256': '0' * 64},
           {...downloadExportArguments(job), 'path': gallery},
-          {
-            ...downloadExportArguments(job),
-            'path': outside.path,
-          },
+          {...downloadExportArguments(job), 'path': outside.path},
         ]) {
           await expectLater(
             channel.invokeMethod<Object?>('saveGallery', invalid),

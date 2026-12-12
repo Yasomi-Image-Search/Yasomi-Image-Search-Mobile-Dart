@@ -458,7 +458,10 @@ class _YasomiAppState extends ConsumerState<YasomiApp> {
         DateTime.now(),
         id,
       );
-      directory = providerDownloadDirectory(await downloadRoot(), selected['provider']);
+      directory = providerDownloadDirectory(
+        await downloadRoot(),
+        selected['provider'],
+      );
     } on FormatException catch (error) {
       return reject(error.message);
     } catch (_) {
@@ -517,7 +520,11 @@ class _YasomiAppState extends ConsumerState<YasomiApp> {
           Timer? poll;
           try {
             final directory =
-                job['directory'] as String? ?? providerDownloadDirectory(await downloadRoot(), (job['media'] as Json)['provider']);
+                job['directory'] as String? ??
+                providerDownloadDirectory(
+                  await downloadRoot(),
+                  (job['media'] as Json)['provider'],
+                );
             if (job['status'] == 'Cancelling') {
               throw StateError('Download cancelled');
             }
@@ -1425,7 +1432,9 @@ class _HomeState extends ConsumerState<_Home> {
           ),
           const ListTile(
             title: Text('Automatic provider folders'),
-            subtitle: Text('New downloads use a provider subfolder inside the download directory. Existing files stay at their recorded paths.'),
+            subtitle: Text(
+              'New downloads use a provider subfolder inside the download directory. Existing files stay at their recorded paths.',
+            ),
           ),
           ListTile(
             title: const Text('Concurrent downloads'),

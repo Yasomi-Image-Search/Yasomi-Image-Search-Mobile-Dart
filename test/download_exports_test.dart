@@ -31,7 +31,13 @@ void main() {
         throwsFormatException,
       );
       for (final provider in ['../artic', 'nasa', 'con']) {
-        expect(() => downloadExportArguments({...job, 'media': {...public, 'provider': provider}}), throwsFormatException);
+        expect(
+          () => downloadExportArguments({
+            ...job,
+            'media': {...public, 'provider': provider},
+          }),
+          throwsFormatException,
+        );
       }
       expect(
         () => downloadExportArguments({...job, 'status': 'Downloading'}),

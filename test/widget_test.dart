@@ -283,7 +283,9 @@ void main() {
         ),
         isTrue,
       );
-      expect(engine.roots.toSet(), {providerDownloadDirectory(Directory.systemTemp.path, 'artic')});
+      expect(engine.roots.toSet(), {
+        providerDownloadDirectory(Directory.systemTemp.path, 'artic'),
+      });
       for (final pending in engine.jobs.values) {
         if (!pending.isCompleted) {
           pending.complete({
