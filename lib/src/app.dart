@@ -323,7 +323,10 @@ class _YasomiAppState extends ConsumerState<YasomiApp> {
         await prefs?.remove('downloadDirectory');
       }
       await prefs?.setStringList('pinned', pinned.toList());
-      await prefs?.setStringList('favoriteProviders', favoriteProviders.toList());
+      await prefs?.setStringList(
+        'favoriteProviders',
+        favoriteProviders.toList(),
+      );
       await prefs?.setStringList(
         'favorites',
         favorites.values.map(jsonEncode).toList(),
@@ -737,8 +740,11 @@ class _YasomiAppState extends ConsumerState<YasomiApp> {
   bool updatePreferences(Json changes) {
     try {
       final proposed = validatedPreferences({...publicPreferences, ...changes});
-      if (proposed['cacheMiB'] != cacheMiB || proposed['cacheTTL'] != cacheTTL) {
-        throw const FormatException('Cache settings require native configuration');
+      if (proposed['cacheMiB'] != cacheMiB ||
+          proposed['cacheTTL'] != cacheTTL) {
+        throw const FormatException(
+          'Cache settings require native configuration',
+        );
       }
       librarySnapshot(settings: proposed);
       setState(() {
@@ -755,48 +761,69 @@ class _YasomiAppState extends ConsumerState<YasomiApp> {
   }
 
   bool toggleProviderPreference(String name, String id) {
-    final proposed = Set<String>.of((publicPreferences[name] as List).cast<String>());
+    final proposed = Set<String>.of(
+      (publicPreferences[name] as List).cast<String>(),
+    );
     if (!proposed.add(id)) proposed.remove(id);
     return updatePreferences({name: proposed.toList()});
   }
 
   Future<T> serializePreferences<T>(Future<T> Function() operation) {
     final result = _preferenceTail.then((_) => operation());
-    _preferenceTail = result.then<void>((_) {}, onError: (Object _, StackTrace __) {});
+    _preferenceTail = result.then<void>(
+      (_) {},
+      onError: (Object _, StackTrace __) {},
+    );
     return result;
   }
 
-  Future<bool> configurePreferences(Json changes, {bool reset = false, Engine? engine}) =>
-      serializePreferences(() async {
-        final native = engine ?? ref.read(engineProvider);
-        final generation = _preferenceGeneration;
-        final proposed = validatedPreferences(reset ? changes : {...publicPreferences, ...changes});
-        try {
-          librarySnapshot(settings: proposed);
-          await native.configureCache((proposed['cacheMiB'] as int) * 1024 * 1024, proposed['cacheTTL'] as int);
-          try {
-            if (!mounted || (reset && generation != _preferenceGeneration)) {
-              throw const FormatException('Preferences changed while configuration was pending; try again');
-            }
-            final current = reset ? proposed : validatedPreferences({...publicPreferences, ...changes});
-            librarySnapshot(settings: current);
-            setState(() {
-              restorePreferences(current);
-              _preferenceGeneration++;
-              storageError = null;
-            });
-          } catch (_) {
-            await native.configureCache(cacheMiB * 1024 * 1024, cacheTTL);
-            rethrow;
-          }
-          await save();
-          return true;
-        } catch (error) {
-          if (mounted) setState(() => storageError = error is FormatException
-              ? error.message : 'Could not change thumbnail cache settings.');
-          return false;
+  Future<bool> configurePreferences(
+    Json changes, {
+    bool reset = false,
+    Engine? engine,
+  }) => serializePreferences(() async {
+    final native = engine ?? ref.read(engineProvider);
+    final generation = _preferenceGeneration;
+    final proposed = validatedPreferences(
+      reset ? changes : {...publicPreferences, ...changes},
+    );
+    try {
+      librarySnapshot(settings: proposed);
+      await native.configureCache(
+        (proposed['cacheMiB'] as int) * 1024 * 1024,
+        proposed['cacheTTL'] as int,
+      );
+      try {
+        if (!mounted || (reset && generation != _preferenceGeneration)) {
+          throw const FormatException(
+            'Preferences changed while configuration was pending; try again',
+          );
         }
-      });
+        final current = reset
+            ? proposed
+            : validatedPreferences({...publicPreferences, ...changes});
+        librarySnapshot(settings: current);
+        setState(() {
+          restorePreferences(current);
+          _preferenceGeneration++;
+          storageError = null;
+        });
+      } catch (_) {
+        await native.configureCache(cacheMiB * 1024 * 1024, cacheTTL);
+        rethrow;
+      }
+      await save();
+      return true;
+    } catch (error) {
+      if (mounted)
+        setState(
+          () => storageError = error is FormatException
+              ? error.message
+              : 'Could not change thumbnail cache settings.',
+        );
+      return false;
+    }
+  });
 
   void recordQuery(String text) {
     if (privateSearch || text.isEmpty || text.length > 256) return;
@@ -838,9 +865,10 @@ class _YasomiAppState extends ConsumerState<YasomiApp> {
     return file.path;
   }
 
-  Future<void> importLibrary(String path, {Engine? engine}) => serializePreferences(
-    () => _importLibrary(path, engine: engine ?? ref.read(engineProvider)),
-  );
+  Future<void> importLibrary(String path, {Engine? engine}) =>
+      serializePreferences(
+        () => _importLibrary(path, engine: engine ?? ref.read(engineProvider)),
+      );
 
   Future<void> _importLibrary(String path, {required Engine engine}) async {
     final preferenceGeneration = _preferenceGeneration;
@@ -929,7 +957,9 @@ class _YasomiAppState extends ConsumerState<YasomiApp> {
       );
       try {
         if (preferenceGeneration != _preferenceGeneration) {
-          throw const FormatException('Preferences changed while restore was pending; try again');
+          throw const FormatException(
+            'Preferences changed while restore was pending; try again',
+          );
         }
         snapshot = proposal();
       } catch (_) {
@@ -1161,7 +1191,9 @@ class _HomeState extends ConsumerState<_Home> {
               );
               if (color != null &&
                   RegExp(r'^#[a-fA-F0-9]{6}$').hasMatch(color)) {
-                widget.state.updatePreferences({'accent': int.parse('ff${color.substring(1)}', radix: 16)});
+                widget.state.updatePreferences({
+                  'accent': int.parse('ff${color.substring(1)}', radix: 16),
+                });
               }
             },
           ),
@@ -1179,12 +1211,13 @@ class _HomeState extends ConsumerState<_Home> {
                 initial: widget.state.blockedTags.join(', '),
               );
               if (tags != null) {
-                widget.state.updatePreferences({'blockedTags':
-                      tags
-                          .split(',')
-                          .map((s) => s.trim())
-                          .where((s) => s.isNotEmpty)
-                          .take(100).toList(),
+                widget.state.updatePreferences({
+                  'blockedTags': tags
+                      .split(',')
+                      .map((s) => s.trim())
+                      .where((s) => s.isNotEmpty)
+                      .take(100)
+                      .toList(),
                 });
               }
             },
@@ -1384,7 +1417,8 @@ class _HomeState extends ConsumerState<_Home> {
               divisions: 16,
               value: widget.state.cardWidth.toDouble(),
               label: '${widget.state.cardWidth} px',
-              onChanged: (value) => widget.state.updatePreferences({'cardWidth': value.round()}),
+              onChanged: (value) =>
+                  widget.state.updatePreferences({'cardWidth': value.round()}),
             ),
           ),
           ListTile(
@@ -1467,7 +1501,10 @@ class _HomeState extends ConsumerState<_Home> {
                 ),
               );
               if (reset != true || !mounted) return;
-              await widget.state.configurePreferences(defaultPreferences, reset: true);
+              await widget.state.configurePreferences(
+                defaultPreferences,
+                reset: true,
+              );
             },
           ),
           ListTile(
@@ -1706,14 +1743,19 @@ class _HomeState extends ConsumerState<_Home> {
                                           ),
                                           const Spacer(),
                                           IconButton(
-                                            tooltip: widget.state.favoriteProviders.contains(p['id'])
+                                            tooltip:
+                                                widget.state.favoriteProviders
+                                                    .contains(p['id'])
                                                 ? 'Unfavorite provider'
                                                 : 'Favorite provider',
-                                            onPressed: () => widget.state.toggleProviderPreference(
-                                              'favoriteProviders', p['id'] as String,
-                                            ),
+                                            onPressed: () => widget.state
+                                                .toggleProviderPreference(
+                                                  'favoriteProviders',
+                                                  p['id'] as String,
+                                                ),
                                             icon: Icon(
-                                              widget.state.favoriteProviders.contains(p['id'])
+                                              widget.state.favoriteProviders
+                                                      .contains(p['id'])
                                                   ? Icons.star
                                                   : Icons.star_border,
                                               size: 19,
@@ -1722,7 +1764,11 @@ class _HomeState extends ConsumerState<_Home> {
                                           IconButton(
                                             tooltip: 'Pin provider',
                                             onPressed: () {
-                                              widget.state.toggleProviderPreference('pinned', p['id'] as String);
+                                              widget.state
+                                                  .toggleProviderPreference(
+                                                    'pinned',
+                                                    p['id'] as String,
+                                                  );
                                             },
                                             icon: Icon(
                                               widget.state.pinned.contains(
@@ -1979,10 +2025,14 @@ class _SearchPageState extends ConsumerState<_SearchPage> {
                       );
                       return;
                     }
-                    if (widget.state.updatePreferences({'hybridPresets': {
-                      ...widget.state.publicPreferences['hybridPresets'] as Map,
-                      name: selected.toList(),
-                    }})) setState(() => selectedPreset = name);
+                    if (widget.state.updatePreferences({
+                      'hybridPresets': {
+                        ...widget.state.publicPreferences['hybridPresets']
+                            as Map,
+                        name: selected.toList(),
+                      },
+                    }))
+                      setState(() => selectedPreset = name);
                   },
           ),
           IconButton(
@@ -1991,9 +2041,12 @@ class _SearchPageState extends ConsumerState<_SearchPage> {
             onPressed: selectedPreset == null
                 ? null
                 : () {
-                    final proposed = Map<String, dynamic>.from(widget.state.publicPreferences['hybridPresets'] as Map)
-                      ..remove(selectedPreset);
-                    if (widget.state.updatePreferences({'hybridPresets': proposed})) {
+                    final proposed = Map<String, dynamic>.from(
+                      widget.state.publicPreferences['hybridPresets'] as Map,
+                    )..remove(selectedPreset);
+                    if (widget.state.updatePreferences({
+                      'hybridPresets': proposed,
+                    })) {
                       setState(() => selectedPreset = null);
                     }
                   },
