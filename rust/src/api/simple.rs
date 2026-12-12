@@ -16,9 +16,26 @@ fn jobs() -> &'static Mutex<HashMap<String, DownloadJob>> {
     JOBS.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
-fn media_jobs() -> &'static Mutex<HashMap<String, CancellationToken>> {
-    static JOBS: OnceLock<Mutex<HashMap<String, CancellationToken>>> = OnceLock::new();
+struct MediaJob {
+    token: CancellationToken,
+    started: bool,
+}
+fn media_jobs() -> &'static Mutex<HashMap<String, MediaJob>> {
+    static JOBS: OnceLock<Mutex<HashMap<String, MediaJob>>> = OnceLock::new();
     JOBS.get_or_init(|| Mutex::new(HashMap::new()))
+}
+fn media_slots() -> &'static tokio::sync::Semaphore {
+    static SLOTS: OnceLock<tokio::sync::Semaphore> = OnceLock::new();
+    SLOTS.get_or_init(|| tokio::sync::Semaphore::new(4))
+}
+fn start_media_job(job_id: &str) -> Result<CancellationToken, String> {
+    let mut jobs = media_jobs().lock().map_err(|_| "media state unavailable")?;
+    let job = jobs.get_mut(job_id).ok_or("unknown media job")?;
+    if job.started {
+        return Err("media job already started".into());
+    }
+    job.started = true;
+    Ok(job.token.clone())
 }
 
 #[frb(sync)]
@@ -30,36 +47,66 @@ pub fn register_media_job(job_id: String) -> Result<(), String> {
     if jobs.len() >= 128 || jobs.contains_key(&job_id) {
         return Err("too many pending media requests".into());
     }
-    jobs.insert(job_id, CancellationToken::new());
+    jobs.insert(job_id, MediaJob { token: CancellationToken::new(), started: false });
     Ok(())
 }
 
 #[frb(sync)]
 pub fn cancel_media_job(job_id: String) -> bool {
     if let Ok(jobs) = media_jobs().lock() {
-        if let Some(token) = jobs.get(&job_id) {
-            token.cancel();
+        if let Some(job) = jobs.get(&job_id) {
+            job.token.cancel();
             return true;
         }
     }
     false
 }
 
+#[frb(sync)]
+pub fn discard_unstarted_media_job(job_id: String) -> bool {
+    if let Ok(mut jobs) = media_jobs().lock() {
+        if jobs.get(&job_id).is_some_and(|job| !job.started) {
+            if let Some(job) = jobs.remove(&job_id) {
+                job.token.cancel();
+                return true;
+            }
+        }
+    }
+    false
+}
+
 pub async fn media_bytes(provider: String, url: String, job_id: String) -> Result<Vec<u8>, String> {
-    let token = media_jobs()
-        .lock()
-        .map_err(|_| "media state unavailable")?
-        .get(&job_id)
-        .cloned()
-        .ok_or("unknown media job")?;
-    static SLOTS: OnceLock<tokio::sync::Semaphore> = OnceLock::new();
+    let token = start_media_job(&job_id)?;
     let result = tokio::select! {
         biased;
         _ = token.cancelled() => Err("media request cancelled".into()),
         value = async {
-            let _slot = SLOTS.get_or_init(|| tokio::sync::Semaphore::new(4))
+            let _slot = media_slots()
                 .acquire().await.map_err(|_| "media workers unavailable")?;
             yasomi_engine::api::cached_media_bytes(provider, url, 12 * 1024 * 1024)
+                .await.map_err(|e| e.to_string())
+        } => value,
+    };
+    if let Ok(mut jobs) = media_jobs().lock() {
+        jobs.remove(&job_id);
+    }
+    result
+}
+
+/// Ephemeral account imagery never enters the public thumbnail cache or disk.
+pub async fn pinterest_media_bytes(url: String, job_id: String) -> Result<Vec<u8>, String> {
+    let token = start_media_job(&job_id)?;
+    let result = tokio::select! {
+        biased;
+        _ = token.cancelled() => Err("account media cancelled".into()),
+        value = async {
+            let parsed = yasomi_engine::network::public_https(&url).map_err(|_| "invalid account image URL")?;
+            let host = parsed.host_str().ok_or("missing account image host")?;
+            if host != "pinimg.com" && !host.ends_with(".pinimg.com") {
+                return Err("account images require the Pinterest image host".to_string());
+            }
+            let _slot = media_slots().acquire().await.map_err(|_| "media workers unavailable")?;
+            yasomi_engine::network::media_bytes(&url, 12 * 1024 * 1024, &token)
                 .await.map_err(|e| e.to_string())
         } => value,
     };
@@ -330,5 +377,34 @@ mod media_tests {
         assert!(check_updates_json("0.1.0".into(), false, String::new())
             .await
             .is_err());
+    }
+    #[tokio::test(flavor = "current_thread")]
+    async fn private_image_rejections_and_prestart_cancellation_release_jobs() {
+        for (index, url) in ["https://example.org/private.jpg", "http://i.pinimg.com/image.jpg", "https://i.pinimg.com:444/image.jpg"].into_iter().enumerate() {
+            let job = format!("private-reject-{index}");
+            register_media_job(job.clone()).unwrap();
+            assert!(pinterest_media_bytes(url.into(), job.clone()).await.is_err());
+            assert!(!cancel_media_job(job));
+        }
+        let job = "private-before-start".to_string();
+        register_media_job(job.clone()).unwrap();
+        assert!(cancel_media_job(job.clone()));
+        assert_eq!(pinterest_media_bytes("https://i.pinimg.com/image.jpg".into(), job.clone()).await.unwrap_err(), "account media cancelled");
+        assert!(!cancel_media_job(job));
+    }
+    #[test]
+    fn one_registered_preview_cannot_be_consumed_by_two_workers() {
+        let job = "media-single-owner".to_string();
+        register_media_job(job.clone()).unwrap();
+        let token = start_media_job(&job).unwrap();
+        assert!(start_media_job(&job).is_err());
+        assert!(!discard_unstarted_media_job(job.clone()));
+        assert!(cancel_media_job(job.clone()));
+        assert!(token.is_cancelled());
+        media_jobs().lock().unwrap().remove(&job);
+        let job = "media-vault-preflight-abort".to_string();
+        register_media_job(job.clone()).unwrap();
+        assert!(discard_unstarted_media_job(job.clone()));
+        assert!(!cancel_media_job(job));
     }
 }

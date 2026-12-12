@@ -28,3 +28,17 @@ details and credentials are excluded. Settings exposes the actual viewer shortcu
 reference and bundled Flutter license registry. Hosted checks for this batch are
 pending; these controls do not imply production OAuth approval or renderer/GPU
 endurance proof.
+Private-account presentation is a separate, unqualified feature batch. Pinterest
+profile avatars, board covers and Pin preview URLs are accepted only from declared
+pinimg HTTPS URLs; Rust applies public-address DNS pinning and redirect validation
+without cookies or OAuth headers. These bytes use no public cache or disk. The
+shared four-fetch gate and bounded decoder remain active. Account epoch changes
+suppress late images, image disposal cancels registered jobs, and a vault-read
+preflight abort discards its unstarted registration. Private paging keeps at most
+300 rows / 2 MiB in a moving memory window, with an explicit release notice and
+unchanged failed-page retry cursor. Full account descriptions remain selectable in
+a bounded details view. The Home badge counts locally saved sessions, not verified
+live authorizations. Fixtures do not constitute approved live OAuth proof.
+Official API schema references: https://developer.pinterest.com/docs/api/v5/boards-list/
+and https://developers.pinterest.com/docs/api/v5/pins-list/ . Hosted bridge refresh,
+formatting, native tests and runtime qualification are still required.

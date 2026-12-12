@@ -152,7 +152,7 @@ tasks.register('exportReleaseCompliance') {
         def engineStamp = new File(sdk, 'bin/cache/engine.stamp')
         def engineVersion = new File(sdk, 'bin/internal/engine.version')
         def sdkNotices = []
-        [new File(sdk, 'LICENSE'), new File(sdk, 'bin/cache/dart-sdk/LICENSE')].findAll { it.isFile() }.each { file ->
+        [new File(sdk, 'LICENSE'), new File(sdk, 'bin/cache/dart-sdk/LICENSE'), new File(sdk, 'bin/cache/pkg/sky_engine/LICENSE')].findAll { it.isFile() }.each { file ->
             sdkNotices << [sdk_relative_path: sdk.toPath().relativize(file.toPath()).toString().replace('\\', '/'), file: retain(file)]
         }
         def engineRoot = new File(sdk, 'bin/cache/artifacts/engine')
