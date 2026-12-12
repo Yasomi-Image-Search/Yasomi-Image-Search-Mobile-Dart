@@ -25,6 +25,7 @@ import 'download_names.dart';
 import 'download_locations.dart';
 import 'library_snapshot.dart';
 import 'local_search.dart';
+import 'content_reporting.dart';
 import 'download_exports.dart';
 
 part 'benchmark.dart';
@@ -2571,6 +2572,11 @@ class MediaGrid extends StatelessWidget {
       items: [
         const PopupMenuItem(value: 'view', child: Text('View image')),
         PopupMenuItem(
+          value: 'report',
+          enabled: reportingSource(item['source_url'] as String?) != null,
+          child: const Text('Report content at source'),
+        ),
+        PopupMenuItem(
           value: 'favorite',
           enabled: stored,
           child: const Text('Toggle favorite'),
@@ -2651,6 +2657,9 @@ class MediaGrid extends StatelessWidget {
           if (image != null) {
             await Clipboard.setData(ClipboardData(text: image.toString()));
           }
+          break;
+        case 'report':
+          await reportContentAtSource(context, item['source_url'] as String?);
           break;
         case 'source':
           if (source != null) {
@@ -3312,6 +3321,13 @@ class _MediaViewerState extends State<MediaViewer> {
                                     ),
                               icon: const Icon(Icons.open_in_new),
                               label: const Text('Original source'),
+                            ),
+                            TextButton.icon(
+                              onPressed: reportingSource(item['source_url'] as String?) == null
+                                  ? null
+                                  : () => reportContentAtSource(context, item['source_url'] as String?),
+                              icon: const Icon(Icons.flag_outlined),
+                              label: const Text('Report content'),
                             ),
                             TextButton.icon(
                               onPressed: source == null
