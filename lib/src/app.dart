@@ -1093,7 +1093,9 @@ class _HomeState extends ConsumerState<_Home> {
         'platform': Platform.operatingSystem,
         'release_mode': const bool.fromEnvironment('dart.vm.product'),
         'provider_count': catalog.length,
-        'search_enabled_providers': catalog.where((p) => p['search'] == true).length,
+        'search_enabled_providers': catalog
+            .where((p) => p['search'] == true)
+            .length,
         'saved_items': widget.state.favorites.length,
         'collections': widget.state.collections.length,
         'download_history_records': widget.state.downloads.length,
@@ -1109,24 +1111,46 @@ class _HomeState extends ConsumerState<_Home> {
     }
     if (!mounted) return;
     final text = const JsonEncoder.withIndent('  ').convert(report);
-    await showDialog<void>(context: context, builder: (context) => AlertDialog(
-      title: const Text('Local diagnostics'),
-      content: SizedBox(width: 520, height: 360, child: SingleChildScrollView(
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          const Text('Public runtime counts and limits only. No queries, paths, URLs, credentials or account details. Nothing is sent automatically.'),
-          const SizedBox(height: 12),
-          SelectableText(text),
-        ]),
-      )),
-      actions: [
-        TextButton(onPressed: () async {
-          await Clipboard.setData(ClipboardData(text: text));
-          if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Diagnostics copied.')));
-        }, child: const Text('Copy diagnostics')),
-        TextButton(onPressed: () => Navigator.pop(context), child: const Text('Close')),
-      ],
-    ));
+    await showDialog<void>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Local diagnostics'),
+        content: SizedBox(
+          width: 520,
+          height: 360,
+          child: SingleChildScrollView(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  'Public runtime counts and limits only. No queries, paths, URLs, credentials or account details. Nothing is sent automatically.',
+                ),
+                const SizedBox(height: 12),
+                SelectableText(text),
+              ],
+            ),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () async {
+              await Clipboard.setData(ClipboardData(text: text));
+              if (context.mounted)
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(content: Text('Diagnostics copied.')),
+                );
+            },
+            child: const Text('Copy diagnostics'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Close'),
+          ),
+        ],
+      ),
+    );
   }
+
   void open(List<Json> providers, String title) => Navigator.push(
     context,
     MaterialPageRoute<void>(
@@ -1284,26 +1308,52 @@ class _HomeState extends ConsumerState<_Home> {
           ),
           ListTile(
             title: const Text('Surface tint intensity'),
-            subtitle: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              const Text('Accent tint on panels; performance mode suppresses it. No background blur.'),
-              Slider(min: 0, max: 100, divisions: 10,
-                value: widget.state.surfaceTint.toDouble(),
-                label: '${widget.state.surfaceTint}%',
-                onChanged: (value) => widget.state.updatePreferences({'surfaceTint': value.round()})),
-            ]),
+            subtitle: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  'Accent tint on panels; performance mode suppresses it. No background blur.',
+                ),
+                Slider(
+                  min: 0,
+                  max: 100,
+                  divisions: 10,
+                  value: widget.state.surfaceTint.toDouble(),
+                  label: '${widget.state.surfaceTint}%',
+                  onChanged: (value) => widget.state.updatePreferences({
+                    'surfaceTint': value.round(),
+                  }),
+                ),
+              ],
+            ),
           ),
           ListTile(
             title: const Text('Concurrent provider requests'),
-            subtitle: const Text('1–4 workers per submitted search. Shared engine limits and provider cooldowns still apply.'),
-            trailing: DropdownButton<int>(value: widget.state.searchConcurrency,
-              items: [1, 2, 3, 4].map((n) => DropdownMenuItem(value: n, child: Text('$n'))).toList(),
-              onChanged: (value) { if (value != null) widget.state.updatePreferences({'searchConcurrency': value}); }),
+            subtitle: const Text(
+              '1–4 workers per submitted search. Shared engine limits and provider cooldowns still apply.',
+            ),
+            trailing: DropdownButton<int>(
+              value: widget.state.searchConcurrency,
+              items: [1, 2, 3, 4]
+                  .map((n) => DropdownMenuItem(value: n, child: Text('$n')))
+                  .toList(),
+              onChanged: (value) {
+                if (value != null)
+                  widget.state.updatePreferences({'searchConcurrency': value});
+              },
+            ),
           ),
           ListTile(
             title: const Text('Provider search deadline'),
-            subtitle: Text('${widget.state.searchTimeoutSeconds} seconds; timeout cancels native work and leaves an independent retry.'),
+            subtitle: Text(
+              '${widget.state.searchTimeoutSeconds} seconds; timeout cancels native work and leaves an independent retry.',
+            ),
             onTap: () async {
-              final entered = await widget.state.askText(context, 'Search deadline (5–120 seconds)', initial: '${widget.state.searchTimeoutSeconds}');
+              final entered = await widget.state.askText(
+                context,
+                'Search deadline (5–120 seconds)',
+                initial: '${widget.state.searchTimeoutSeconds}',
+              );
               final seconds = int.tryParse(entered ?? '');
               if (seconds == null || seconds < 5 || seconds > 120) return;
               widget.state.updatePreferences({'searchTimeoutSeconds': seconds});
@@ -1312,18 +1362,43 @@ class _HomeState extends ConsumerState<_Home> {
           ListTile(
             title: const Text('Keyboard shortcuts'),
             subtitle: const Text('Viewer navigation, full screen and close'),
-            onTap: () => showDialog<void>(context: context, builder: (context) => AlertDialog(
-              title: const Text('Keyboard shortcuts'),
-              content: const SingleChildScrollView(child: SelectableText('Search: Enter submits the focused search field.\nViewer: Left/Right moves between results.\nPage Up/Page Down moves within a multi-image post.\nF toggles full screen.\nEscape exits full screen, then closes the viewer.\nTab/Shift+Tab moves through accessible actions.')),
-              actions: [TextButton(onPressed: () => Navigator.pop(context), child: const Text('Close'))],
-            )),
+            onTap: () => showDialog<void>(
+              context: context,
+              builder: (context) => AlertDialog(
+                title: const Text('Keyboard shortcuts'),
+                content: const SingleChildScrollView(
+                  child: SelectableText(
+                    'Search: Enter submits the focused search field.\nViewer: Left/Right moves between results.\nPage Up/Page Down moves within a multi-image post.\nF toggles full screen.\nEscape exits full screen, then closes the viewer.\nTab/Shift+Tab moves through accessible actions.',
+                  ),
+                ),
+                actions: [
+                  TextButton(
+                    onPressed: () => Navigator.pop(context),
+                    child: const Text('Close'),
+                  ),
+                ],
+              ),
+            ),
           ),
-          ListTile(title: const Text('Local diagnostics'),
-            subtitle: const Text('Inspect or copy public runtime counts and limits'),
-            onTap: showDiagnostics),
-          ListTile(title: const Text('Open-source licenses'),
-            subtitle: const Text('Bundled Flutter and package license registry'),
-            onTap: () => showLicensePage(context: context, applicationName: 'Yasomi Image Search', applicationVersion: '0.1.0 development', applicationLegalese: 'GPL-3.0-or-later. Full native/runtime notices accompany qualified packages.')),
+          ListTile(
+            title: const Text('Local diagnostics'),
+            subtitle: const Text(
+              'Inspect or copy public runtime counts and limits',
+            ),
+            onTap: showDiagnostics,
+          ),
+          ListTile(
+            title: const Text('Open-source licenses'),
+            subtitle: const Text(
+              'Bundled Flutter and package license registry',
+            ),
+            onTap: () => showLicensePage(
+              context: context,
+              applicationName: 'Yasomi Image Search',
+              applicationVersion: '0.1.0 development',
+              applicationLegalese: 'GPL-3.0-or-later. Full native/runtime notices accompany qualified packages.',
+            ),
+          ),
           ListTile(
             title: const Text('Provider management'),
             subtitle: const Text(
@@ -2220,17 +2295,24 @@ class _SearchPageState extends ConsumerState<_SearchPage> {
         final requestId = '${identityHashCode(this)}-$id-$provider';
         activeRequests.add(requestId);
         try {
-          final response = await engine.search(
-            text,
-            provider,
-            requestedPage,
-            safeOnly: safeOnly,
-            excludedTags: excludedTags,
-            requestId: requestId,
-          ).timeout(timeout, onTimeout: () async {
-            await engine.cancelSearch(requestId);
-            throw TimeoutException('Provider search timed out; retry this provider');
-          });
+          final response = await engine
+              .search(
+                text,
+                provider,
+                requestedPage,
+                safeOnly: safeOnly,
+                excludedTags: excludedTags,
+                requestId: requestId,
+              )
+              .timeout(
+                timeout,
+                onTimeout: () async {
+                  await engine.cancelSearch(requestId);
+                  throw TimeoutException(
+                    'Provider search timed out; retry this provider',
+                  );
+                },
+              );
           if (!mounted || id != generation) return;
           setState(() {
             errors.remove(provider);
