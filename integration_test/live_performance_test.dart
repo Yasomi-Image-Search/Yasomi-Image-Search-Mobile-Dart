@@ -57,6 +57,7 @@ void main() {
       expect(definitions?['search_first_response_ms'], isA<String>());
       expect(definitions?['search_first_thumbnail_bytes_ms'], isA<String>());
       if (Platform.isAndroid) expect(result?['duplicate_preserved'], true);
+      expect(result?['download_provider_directory'], isTrue);
       expect(result?['favorite_persisted'], isTrue);
       expect(result?['collection_restored'], isTrue);
       expect(result?['history_persisted'], isTrue);

@@ -14,9 +14,10 @@ void main() {
       if (!Platform.isAndroid) {
         throw StateError('This native test requires Android');
       }
-      final directory = Directory(
+      final root = Directory(
         '${(await getApplicationDocumentsDirectory()).path}/Yasomi',
       );
+      final directory = Directory.fromUri(root.uri.resolve('artic/'));
       await directory.create(recursive: true);
       // Generated two-frame fixture, explicitly not live provider content.
       final source = File(
@@ -27,6 +28,10 @@ void main() {
           'R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAAh+QQBAAAAACwAAAAAAQABAAACAUQAOw==',
         ),
       );
+      final legacy = File('${root.path}/legacy-${source.uri.pathSegments.last}');
+      final outside = File('${root.parent.path}/outside-${source.uri.pathSegments.last}');
+      await legacy.writeAsBytes(await source.readAsBytes());
+      await outside.writeAsBytes(await source.readAsBytes());
       final job = <String, dynamic>{
         'id': 'ci-export',
         'status': 'Complete',
@@ -57,6 +62,7 @@ void main() {
         );
         expect(actual?['sha256'], job['sha256']);
         expect(actual?['bytes'], await source.length());
+        expect(actual?['relative_path'], 'Pictures/Yasomi/artic/');
         final prepared = await channel.invokeMapMethod<String, dynamic>(
           'prepareShare',
           downloadExportArguments(job),
@@ -71,12 +77,23 @@ void main() {
           {'uri': prepared['uri']},
         );
         expect(sharedBytes?['sha256'], job['sha256']);
+        final legacyShare = await channel.invokeMapMethod<String, dynamic>(
+          'prepareShare',
+          downloadExportArguments({...job, 'path': legacy.path}),
+        );
+        final legacyBytes = await channel.invokeMapMethod<String, dynamic>(
+          'inspectTestExport',
+          {'uri': legacyShare!['uri']},
+        );
+        expect(legacyBytes?['sha256'], job['sha256']);
         for (final invalid in [
+          {...downloadExportArguments(job), 'provider': '../artic'},
+          {...downloadExportArguments(job), 'provider': 'met'},
           {...downloadExportArguments(job), 'sha256': '0' * 64},
           {...downloadExportArguments(job), 'path': gallery},
           {
             ...downloadExportArguments(job),
-            'path': '${directory.parent.path}/outside.gif',
+            'path': outside.path,
           },
         ]) {
           await expectLater(
@@ -100,6 +117,8 @@ void main() {
           expect(removed?['deleted'], true);
         }
         await source.delete();
+        await legacy.delete();
+        await outside.delete();
       }
     },
   );

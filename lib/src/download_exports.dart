@@ -9,6 +9,7 @@ Json downloadExportArguments(Json job) {
   if (job['status'] != 'Complete' ||
       media is! Json ||
       !permittedLibraryMedia(media) ||
+      !const ['openverse', 'wikimedia', 'artic', 'met'].contains(media['provider']) ||
       media['download_allowed'] != true ||
       path is! String ||
       path.isEmpty ||
@@ -30,7 +31,7 @@ Json downloadExportArguments(Json job) {
       'Source attribution exceeds the Android export limit.',
     );
   }
-  return {'path': path, 'sha256': digest, 'caption': caption};
+  return {'path': path, 'sha256': digest, 'caption': caption, 'provider': media['provider']};
 }
 
 class AndroidDownloadExports {
