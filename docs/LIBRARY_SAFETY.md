@@ -9,3 +9,11 @@ Backups contain the explicit public media schema and a whitelist of known public
 The native download boundary projects only the selected source's normalized media record, retaining its source, creator, license, and attribution. Presentation-only duplicate arrays remain in the viewer and library. Selected download metadata is limited to 128 KiB before a native job is registered; large duplicate groups therefore do not consume the native request budget unnecessarily.
 
 `test/library_snapshot_test.dart` checks aggregate merge limits, source preservation, schema rejection, and the selected download payload. `test/library_atomicity_test.dart` exercises rejected mutations against persisted preferences and verifies export followed by restore in a fresh client. These checks run on GitHub Actions. This validation guards application mutations; it does not claim that multiple platform preference writes form an operating-system crash transaction.
+
+Provider preferences follow the complete snapshot budget before changing in-memory
+settings. Home stars mark favorite providers independently of pins, hidden sources,
+custom order and saved images. Empty legacy favorite-provider lists add no bytes to
+portable library snapshots. Cache changes and restores run serially, validate before
+native configuration and revalidate after it; a pending reset cannot overwrite a
+later privacy choice. Regressions are in `test/provider_preferences_test.dart`.
+This batch is awaiting hosted formatting, tests and native qualification.

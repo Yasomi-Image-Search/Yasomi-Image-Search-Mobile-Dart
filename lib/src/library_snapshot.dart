@@ -127,6 +127,10 @@ Json publicLibrarySnapshot(Json input) {
     'collectionCovers': covers,
     'preferences': validatedPreferences(preferences),
   };
+  // Keep the byte budget of legacy snapshots unchanged when this new set is empty.
+  if ((snapshot['preferences']['favoriteProviders'] as List).isEmpty) {
+    (snapshot['preferences'] as Json).remove('favoriteProviders');
+  }
   if (utf8.encode(jsonEncode(snapshot)).length > maxLibrarySnapshotBytes) {
     throw const FormatException(
       'Complete library backup exceeds 8 MiB; existing data is unchanged',

@@ -16,6 +16,7 @@ const defaultPreferences = <String, dynamic>{
   'hybridPresets': <String, List<String>>{},
   'hidden': <String>[],
   'pinned': <String>[],
+  'favoriteProviders': <String>[],
   'providerOrder': <String>[],
   'blockedTags': <String>[],
 };
@@ -45,7 +46,7 @@ Json validatedPreferences(Json input) {
   if (input['accent'] is int) {
     result['accent'] = 0xFF000000 | ((input['accent'] as int) & 0xFFFFFF);
   }
-  for (final name in ['hidden', 'pinned', 'providerOrder']) {
+  for (final name in ['hidden', 'pinned', 'favoriteProviders', 'providerOrder']) {
     final list = input[name];
     if (list is List) {
       result[name] = list

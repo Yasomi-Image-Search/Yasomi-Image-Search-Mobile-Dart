@@ -133,6 +133,9 @@ class _YasomiAppState extends ConsumerState<YasomiApp> {
   int? activeDownloadLimit;
   final Map<String, Json> favorites = {};
   final Set<String> pinned = {};
+  final Set<String> favoriteProviders = {};
+  int _preferenceGeneration = 0;
+  Future<void> _preferenceTail = Future<void>.value();
   SharedPreferences? prefs;
   late Future<void> preferenceReady;
   String? storageError;
@@ -320,6 +323,7 @@ class _YasomiAppState extends ConsumerState<YasomiApp> {
         await prefs?.remove('downloadDirectory');
       }
       await prefs?.setStringList('pinned', pinned.toList());
+      await prefs?.setStringList('favoriteProviders', favoriteProviders.toList());
       await prefs?.setStringList(
         'favorites',
         favorites.values.map(jsonEncode).toList(),
@@ -679,6 +683,7 @@ class _YasomiAppState extends ConsumerState<YasomiApp> {
     'accent': accent.toARGB32(),
     'hidden': hidden.toList(),
     'pinned': pinned.toList(),
+    'favoriteProviders': favoriteProviders.toList(),
     'providerOrder': providerOrder,
     'blockedTags': blockedTags,
     'cacheMiB': cacheMiB,
@@ -718,6 +723,9 @@ class _YasomiAppState extends ConsumerState<YasomiApp> {
     pinned
       ..clear()
       ..addAll((p['pinned'] as List).cast<String>());
+    favoriteProviders
+      ..clear()
+      ..addAll((p['favoriteProviders'] as List).cast<String>());
     providerOrder
       ..clear()
       ..addAll((p['providerOrder'] as List).cast<String>());
@@ -725,6 +733,70 @@ class _YasomiAppState extends ConsumerState<YasomiApp> {
       ..clear()
       ..addAll((p['blockedTags'] as List).cast<String>());
   }
+
+  bool updatePreferences(Json changes) {
+    try {
+      final proposed = validatedPreferences({...publicPreferences, ...changes});
+      if (proposed['cacheMiB'] != cacheMiB || proposed['cacheTTL'] != cacheTTL) {
+        throw const FormatException('Cache settings require native configuration');
+      }
+      librarySnapshot(settings: proposed);
+      setState(() {
+        restorePreferences(proposed);
+        _preferenceGeneration++;
+        storageError = null;
+      });
+      unawaited(save());
+      return true;
+    } on FormatException catch (error) {
+      setState(() => storageError = error.message);
+      return false;
+    }
+  }
+
+  bool toggleProviderPreference(String name, String id) {
+    final proposed = Set<String>.of((publicPreferences[name] as List).cast<String>());
+    if (!proposed.add(id)) proposed.remove(id);
+    return updatePreferences({name: proposed.toList()});
+  }
+
+  Future<T> serializePreferences<T>(Future<T> Function() operation) {
+    final result = _preferenceTail.then((_) => operation());
+    _preferenceTail = result.then<void>((_) {}, onError: (Object _, StackTrace __) {});
+    return result;
+  }
+
+  Future<bool> configurePreferences(Json changes, {bool reset = false, Engine? engine}) =>
+      serializePreferences(() async {
+        final native = engine ?? ref.read(engineProvider);
+        final generation = _preferenceGeneration;
+        final proposed = validatedPreferences(reset ? changes : {...publicPreferences, ...changes});
+        try {
+          librarySnapshot(settings: proposed);
+          await native.configureCache((proposed['cacheMiB'] as int) * 1024 * 1024, proposed['cacheTTL'] as int);
+          try {
+            if (!mounted || (reset && generation != _preferenceGeneration)) {
+              throw const FormatException('Preferences changed while configuration was pending; try again');
+            }
+            final current = reset ? proposed : validatedPreferences({...publicPreferences, ...changes});
+            librarySnapshot(settings: current);
+            setState(() {
+              restorePreferences(current);
+              _preferenceGeneration++;
+              storageError = null;
+            });
+          } catch (_) {
+            await native.configureCache(cacheMiB * 1024 * 1024, cacheTTL);
+            rethrow;
+          }
+          await save();
+          return true;
+        } catch (error) {
+          if (mounted) setState(() => storageError = error is FormatException
+              ? error.message : 'Could not change thumbnail cache settings.');
+          return false;
+        }
+      });
 
   void recordQuery(String text) {
     if (privateSearch || text.isEmpty || text.length > 256) return;
@@ -766,7 +838,12 @@ class _YasomiAppState extends ConsumerState<YasomiApp> {
     return file.path;
   }
 
-  Future<void> importLibrary(String path, {Engine? engine}) async {
+  Future<void> importLibrary(String path, {Engine? engine}) => serializePreferences(
+    () => _importLibrary(path, engine: engine ?? ref.read(engineProvider)),
+  );
+
+  Future<void> _importLibrary(String path, {required Engine engine}) async {
+    final preferenceGeneration = _preferenceGeneration;
     final bytes = BytesBuilder(copy: false);
     await for (final chunk
         in File(path)
@@ -844,13 +921,16 @@ class _YasomiAppState extends ConsumerState<YasomiApp> {
     }
 
     var snapshot = proposal();
-    if (backup.containsKey('preferences') && engine != null) {
+    if (backup.containsKey('preferences')) {
       final settings = snapshot['preferences'] as Json;
       await engine.configureCache(
         (settings['cacheMiB'] as int) * 1024 * 1024,
         settings['cacheTTL'] as int,
       );
       try {
+        if (preferenceGeneration != _preferenceGeneration) {
+          throw const FormatException('Preferences changed while restore was pending; try again');
+        }
         snapshot = proposal();
       } catch (_) {
         await engine.configureCache(cacheMiB * 1024 * 1024, cacheTTL);
@@ -864,6 +944,7 @@ class _YasomiAppState extends ConsumerState<YasomiApp> {
       adoptLibrarySnapshot(snapshot);
       if (backup.containsKey('preferences')) {
         restorePreferences(snapshot['preferences'] as Json);
+        _preferenceGeneration++;
       }
       storageError = null;
     });
@@ -1038,16 +1119,14 @@ class _HomeState extends ConsumerState<_Home> {
             subtitle: const Text('Reduce decorative animation and transitions'),
             value: widget.state.performance,
             onChanged: (v) {
-              widget.state.setState(() => widget.state.performance = v);
-              widget.state.save();
+              widget.state.updatePreferences({'performance': v});
             },
           ),
           SwitchListTile(
             title: const Text('Reduced motion'),
             value: widget.state.reducedMotion,
             onChanged: (v) {
-              widget.state.setState(() => widget.state.reducedMotion = v);
-              widget.state.save();
+              widget.state.updatePreferences({'reducedMotion': v});
             },
           ),
           SwitchListTile(
@@ -1055,8 +1134,7 @@ class _HomeState extends ConsumerState<_Home> {
             subtitle: const Text('AMOLED black is the default'),
             value: widget.state.lightTheme,
             onChanged: (v) {
-              widget.state.setState(() => widget.state.lightTheme = v);
-              widget.state.save();
+              widget.state.updatePreferences({'lightTheme': v});
             },
           ),
           SwitchListTile(
@@ -1066,8 +1144,7 @@ class _HomeState extends ConsumerState<_Home> {
             ),
             value: widget.state.safeOnly,
             onChanged: (v) {
-              widget.state.setState(() => widget.state.safeOnly = v);
-              widget.state.save();
+              widget.state.updatePreferences({'safeOnly': v});
             },
           ),
           ListTile(
@@ -1084,12 +1161,7 @@ class _HomeState extends ConsumerState<_Home> {
               );
               if (color != null &&
                   RegExp(r'^#[a-fA-F0-9]{6}$').hasMatch(color)) {
-                widget.state.setState(
-                  () => widget.state.accent = Color(
-                    int.parse('ff${color.substring(1)}', radix: 16),
-                  ),
-                );
-                widget.state.save();
+                widget.state.updatePreferences({'accent': int.parse('ff${color.substring(1)}', radix: 16)});
               }
             },
           ),
@@ -1107,18 +1179,13 @@ class _HomeState extends ConsumerState<_Home> {
                 initial: widget.state.blockedTags.join(', '),
               );
               if (tags != null) {
-                widget.state.setState(
-                  () => widget.state.blockedTags
-                    ..clear()
-                    ..addAll(
+                widget.state.updatePreferences({'blockedTags':
                       tags
                           .split(',')
                           .map((s) => s.trim())
                           .where((s) => s.isNotEmpty)
-                          .take(100),
-                    ),
-                );
-                widget.state.save();
+                          .take(100).toList(),
+                });
               }
             },
           ),
@@ -1192,21 +1259,7 @@ class _HomeState extends ConsumerState<_Home> {
               );
               final budget = int.tryParse(entered ?? '');
               if (budget == null || budget < 0 || budget > 512) return;
-              try {
-                await ref
-                    .read(engineProvider)
-                    .configureCache(
-                      budget * 1024 * 1024,
-                      widget.state.cacheTTL,
-                    );
-                widget.state.setState(() => widget.state.cacheMiB = budget);
-                await widget.state.save();
-              } catch (_) {
-                widget.state.setState(
-                  () => widget.state.storageError =
-                      'Could not change thumbnail cache settings.',
-                );
-              }
+              await widget.state.configurePreferences({'cacheMiB': budget});
             },
           ),
           ListTile(
@@ -1220,18 +1273,7 @@ class _HomeState extends ConsumerState<_Home> {
               );
               final ttl = int.tryParse(entered ?? '');
               if (ttl == null || ttl < 0 || ttl > 86400) return;
-              try {
-                await ref
-                    .read(engineProvider)
-                    .configureCache(widget.state.cacheMiB * 1024 * 1024, ttl);
-                widget.state.setState(() => widget.state.cacheTTL = ttl);
-                await widget.state.save();
-              } catch (_) {
-                widget.state.setState(
-                  () => widget.state.storageError =
-                      'Could not change thumbnail cache settings.',
-                );
-              }
+              await widget.state.configurePreferences({'cacheTTL': ttl});
             },
           ),
           ListTile(
@@ -1308,8 +1350,7 @@ class _HomeState extends ConsumerState<_Home> {
             ),
             value: widget.state.privateSearch,
             onChanged: (value) {
-              widget.state.setState(() => widget.state.privateSearch = value);
-              widget.state.save();
+              widget.state.updatePreferences({'privateSearch': value});
             },
           ),
           ListTile(
@@ -1343,10 +1384,7 @@ class _HomeState extends ConsumerState<_Home> {
               divisions: 16,
               value: widget.state.cardWidth.toDouble(),
               label: '${widget.state.cardWidth} px',
-              onChanged: (value) => widget.state.setState(
-                () => widget.state.cardWidth = value.round(),
-              ),
-              onChangeEnd: (_) => widget.state.save(),
+              onChanged: (value) => widget.state.updatePreferences({'cardWidth': value.round()}),
             ),
           ),
           ListTile(
@@ -1361,10 +1399,7 @@ class _HomeState extends ConsumerState<_Home> {
                   .toList(),
               onChanged: (value) {
                 if (value == null) return;
-                widget.state.setState(
-                  () => widget.state.downloadConcurrency = value,
-                );
-                widget.state.save();
+                widget.state.updatePreferences({'downloadConcurrency': value});
               },
             ),
           ),
@@ -1382,10 +1417,7 @@ class _HomeState extends ConsumerState<_Home> {
               if (input == null || !context.mounted) return;
               try {
                 final pattern = validatedFilenameTemplate(input);
-                widget.state.setState(
-                  () => widget.state.filenameTemplate = pattern,
-                );
-                await widget.state.save();
+                widget.state.updatePreferences({'filenameTemplate': pattern});
               } on FormatException catch (error) {
                 if (context.mounted) {
                   ScaffoldMessenger.of(context)
@@ -1435,14 +1467,7 @@ class _HomeState extends ConsumerState<_Home> {
                 ),
               );
               if (reset != true || !mounted) return;
-              await ref
-                  .read(engineProvider)
-                  .configureCache(32 * 1024 * 1024, 300);
-              if (!mounted) return;
-              widget.state.setState(
-                () => widget.state.restorePreferences(defaultPreferences),
-              );
-              await widget.state.save();
+              await widget.state.configurePreferences(defaultPreferences, reset: true);
             },
           ),
           ListTile(
@@ -1681,18 +1706,23 @@ class _HomeState extends ConsumerState<_Home> {
                                           ),
                                           const Spacer(),
                                           IconButton(
+                                            tooltip: widget.state.favoriteProviders.contains(p['id'])
+                                                ? 'Unfavorite provider'
+                                                : 'Favorite provider',
+                                            onPressed: () => widget.state.toggleProviderPreference(
+                                              'favoriteProviders', p['id'] as String,
+                                            ),
+                                            icon: Icon(
+                                              widget.state.favoriteProviders.contains(p['id'])
+                                                  ? Icons.star
+                                                  : Icons.star_border,
+                                              size: 19,
+                                            ),
+                                          ),
+                                          IconButton(
                                             tooltip: 'Pin provider',
                                             onPressed: () {
-                                              widget.state.setState(() {
-                                                if (!widget.state.pinned.add(
-                                                  p['id'] as String,
-                                                )) {
-                                                  widget.state.pinned.remove(
-                                                    p['id'],
-                                                  );
-                                                }
-                                              });
-                                              widget.state.save();
+                                              widget.state.toggleProviderPreference('pinned', p['id'] as String);
                                             },
                                             icon: Icon(
                                               widget.state.pinned.contains(
@@ -1949,13 +1979,10 @@ class _SearchPageState extends ConsumerState<_SearchPage> {
                       );
                       return;
                     }
-                    widget.state.setState(
-                      () => widget.state.hybridPresets[name] = Set<String>.of(
-                        selected,
-                      ),
-                    );
-                    setState(() => selectedPreset = name);
-                    await widget.state.save();
+                    if (widget.state.updatePreferences({'hybridPresets': {
+                      ...widget.state.publicPreferences['hybridPresets'] as Map,
+                      name: selected.toList(),
+                    }})) setState(() => selectedPreset = name);
                   },
           ),
           IconButton(
@@ -1964,11 +1991,11 @@ class _SearchPageState extends ConsumerState<_SearchPage> {
             onPressed: selectedPreset == null
                 ? null
                 : () {
-                    widget.state.setState(
-                      () => widget.state.hybridPresets.remove(selectedPreset),
-                    );
-                    setState(() => selectedPreset = null);
-                    widget.state.save();
+                    final proposed = Map<String, dynamic>.from(widget.state.publicPreferences['hybridPresets'] as Map)
+                      ..remove(selectedPreset);
+                    if (widget.state.updatePreferences({'hybridPresets': proposed})) {
+                      setState(() => selectedPreset = null);
+                    }
                   },
           ),
         ],
@@ -3716,13 +3743,8 @@ class _ProviderManagementState extends ConsumerState<_ProviderManagement> {
               onReorderItem: (oldIndex, newIndex) {
                 final item = order.removeAt(oldIndex);
                 order.insert(newIndex, item);
-                widget.state.setState(
-                  () => widget.state.providerOrder
-                    ..clear()
-                    ..addAll(order),
-                );
+                widget.state.updatePreferences({'providerOrder': order});
                 setState(() {});
-                widget.state.save();
               },
               children: order.map((id) {
                 final p = providers.firstWhere((p) => p['id'] == id);
@@ -3732,15 +3754,8 @@ class _ProviderManagementState extends ConsumerState<_ProviderManagement> {
                   subtitle: Text('${p['category']} · ${p['status']}'),
                   value: !widget.state.hidden.contains(id),
                   onChanged: (visible) {
-                    widget.state.setState(() {
-                      if (visible == true) {
-                        widget.state.hidden.remove(id);
-                      } else {
-                        widget.state.hidden.add(id);
-                      }
-                    });
+                    widget.state.toggleProviderPreference('hidden', id);
                     setState(() {});
-                    widget.state.save();
                   },
                 );
               }).toList(),
