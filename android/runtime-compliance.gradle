@@ -9,13 +9,18 @@ import org.gradle.api.artifacts.result.ResolvedDependencyResult
 import org.gradle.api.attributes.Category
 import org.gradle.api.attributes.DocsType
 import org.gradle.api.attributes.Usage
+import org.gradle.api.artifacts.type.ArtifactTypeDefinition
 import org.gradle.maven.MavenModule
 import org.gradle.maven.MavenPomArtifact
 
 tasks.register('exportReleaseCompliance') {
     group = 'verification'
     description = 'Export exact selected release runtime artifacts and published provenance, without claiming license coverage.'
-    dependsOn { configurations.getByName('releaseRuntimeClasspath').buildDependencies }
+    dependsOn {
+        configurations.getByName('releaseRuntimeClasspath').incoming.artifactView {
+            attributes { attribute(ArtifactTypeDefinition.ARTIFACT_TYPE_ATTRIBUTE, 'android-classes-jar') }
+        }.files.buildDependencies
+    }
     doLast {
         def runtime = configurations.getByName('releaseRuntimeClasspath')
         def buildRoot = project.layout.buildDirectory.get().asFile.canonicalFile
@@ -65,7 +70,10 @@ tasks.register('exportReleaseCompliance') {
         }
         def all = runtime.incoming.resolutionResult.allComponents.toList()
         def binaries = [:].withDefault { [] }
-        runtime.incoming.artifacts.artifacts.each { artifact ->
+        def runtimeView = runtime.incoming.artifactView {
+            attributes { attribute(ArtifactTypeDefinition.ARTIFACT_TYPE_ATTRIBUTE, 'android-classes-jar') }
+        }
+        runtimeView.artifacts.artifacts.each { artifact ->
             binaries[artifact.id.componentIdentifier] << [file: retain(artifact.file), variant_attributes: attributeMap(artifact.variant.attributes)]
         }
         if (binaries.values().sum { it.size() } == 0) {
@@ -73,8 +81,11 @@ tasks.register('exportReleaseCompliance') {
         }
         // Preserve original published AAR/JARs as well as any transformed runtime views.
         def published = [:].withDefault { [] }
-        runtime.resolvedConfiguration.resolvedArtifacts.each { artifact ->
-            published[artifact.id.componentIdentifier] << [file: retain(artifact.file), type: artifact.type, extension: artifact.extension, classifier: artifact.classifier]
+        def publishedView = runtime.incoming.artifactView {
+            componentFilter { it instanceof ModuleComponentIdentifier }
+        }
+        publishedView.artifacts.artifacts.each { artifact ->
+            published[artifact.id.componentIdentifier] << [file: retain(artifact.file), variant_attributes: attributeMap(artifact.variant.attributes)]
         }
         def moduleIds = all.collect { it.id }.findAll { it instanceof ModuleComponentIdentifier }
         def poms = [:].withDefault { [] }

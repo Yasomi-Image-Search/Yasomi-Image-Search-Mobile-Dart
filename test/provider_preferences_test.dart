@@ -15,11 +15,11 @@ import 'widget_test.dart' show FakeEngine;
 
 class CacheEngine extends FakeEngine {
   final configurations = <(int, int)>[];
-  Completer<void>? pending;
+  Completer<void>? cachePending;
   @override
   Future<void> configureCache(int bytes, int ttlSeconds) async {
     configurations.add((bytes, ttlSeconds));
-    await pending?.future;
+    await cachePending?.future;
   }
 }
 
@@ -129,19 +129,19 @@ void main() {
   );
 
   testWidgets(
-    'pending reset cannot overwrite later privacy choice; native cache is restored',
+    'cachePending reset cannot overwrite later privacy choice; native cache is restored',
     (tester) async {
       final engine = CacheEngine();
       final dynamic state = await mount(tester, engine);
       expect(await state.configurePreferences({'cacheMiB': 64}), isTrue);
-      engine.pending = Completer<void>();
+      engine.cachePending = Completer<void>();
       final reset = state.configurePreferences(
         defaultPreferences,
         reset: true,
       ) as Future<bool>;
       await tester.pump();
       expect(state.updatePreferences({'privateSearch': false}), isTrue);
-      engine.pending!.complete();
+      engine.cachePending!.complete();
       expect(await reset, isFalse);
       expect(state.privateSearch, isFalse);
       expect(state.cacheMiB, 64);

@@ -772,7 +772,7 @@ class _YasomiAppState extends ConsumerState<YasomiApp> {
     final result = _preferenceTail.then((_) => operation());
     _preferenceTail = result.then<void>(
       (_) {},
-      onError: (Object _, StackTrace __) {},
+      onError: (Object _, StackTrace _) {},
     );
     return result;
   }
@@ -782,7 +782,7 @@ class _YasomiAppState extends ConsumerState<YasomiApp> {
     bool reset = false,
     Engine? engine,
   }) => serializePreferences(() async {
-    final native = engine ?? ref.read(engineProvider);
+    final Engine native = engine ?? ref.read<Engine>(engineProvider);
     final generation = _preferenceGeneration;
     final proposed = validatedPreferences(
       reset ? changes : {...publicPreferences, ...changes},
@@ -815,12 +815,13 @@ class _YasomiAppState extends ConsumerState<YasomiApp> {
       await save();
       return true;
     } catch (error) {
-      if (mounted)
+      if (mounted) {
         setState(
           () => storageError = error is FormatException
               ? error.message
               : 'Could not change thumbnail cache settings.',
         );
+      }
       return false;
     }
   });
@@ -2031,8 +2032,9 @@ class _SearchPageState extends ConsumerState<_SearchPage> {
                             as Map,
                         name: selected.toList(),
                       },
-                    }))
+                    })) {
                       setState(() => selectedPreset = name);
+                    }
                   },
           ),
           IconButton(
