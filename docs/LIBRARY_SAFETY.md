@@ -17,3 +17,14 @@ portable library snapshots. Cache changes and restores run serially, validate be
 native configuration and revalidate after it; a pending reset cannot overwrite a
 later privacy choice. Regressions are in `test/provider_preferences_test.dart`.
 This batch is awaiting hosted formatting, tests and native qualification.
+Search settings provide 1–4 provider workers and a 5–120 second application
+search deadline. A deadline explicitly cancels the registered native request and
+retains that provider's failed page for retry; Rust's independent transport and
+rate policies remain in force. Each submitted search captures its safety/tag
+settings so queued providers use the same context. Surface tint is applied to
+panels and suppressed by Performance Mode. Diagnostics are opt-in local counters
+and resource limits, with an explicit copy action; queries, URLs, paths, account
+details and credentials are excluded. Settings exposes the actual viewer shortcut
+reference and bundled Flutter license registry. Hosted checks for this batch are
+pending; these controls do not imply production OAuth approval or renderer/GPU
+endurance proof.

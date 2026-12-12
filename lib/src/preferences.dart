@@ -12,6 +12,9 @@ const defaultPreferences = <String, dynamic>{
   'cacheTTL': 300,
   'cardWidth': 260,
   'downloadConcurrency': 2,
+  'searchConcurrency': 3,
+  'searchTimeoutSeconds': 30,
+  'surfaceTint': 0,
   'filenameTemplate': defaultFilenameTemplate,
   'hybridPresets': <String, List<String>>{},
   'hidden': <String>[],
@@ -38,6 +41,9 @@ Json validatedPreferences(Json input) {
     ('cacheTTL', 0, 86400),
     ('cardWidth', 160, 480),
     ('downloadConcurrency', 1, 4),
+    ('searchConcurrency', 1, 4),
+    ('searchTimeoutSeconds', 5, 120),
+    ('surfaceTint', 0, 100),
   ]) {
     if (input[name] is int) {
       result[name] = (input[name] as int).clamp(minimum, maximum);

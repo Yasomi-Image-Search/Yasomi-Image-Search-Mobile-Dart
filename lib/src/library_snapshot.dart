@@ -131,6 +131,11 @@ Json publicLibrarySnapshot(Json input) {
   if ((snapshot['preferences']['favoriteProviders'] as List).isEmpty) {
     (snapshot['preferences'] as Json).remove('favoriteProviders');
   }
+  for (final name in ['searchConcurrency', 'searchTimeoutSeconds', 'surfaceTint']) {
+    if (snapshot['preferences'][name] == defaultPreferences[name]) {
+      (snapshot['preferences'] as Json).remove(name);
+    }
+  }
   if (utf8.encode(jsonEncode(snapshot)).length > maxLibrarySnapshotBytes) {
     throw const FormatException(
       'Complete library backup exceeds 8 MiB; existing data is unchanged',
