@@ -33,3 +33,22 @@ Completed-file proof uses [filesystem object identity](https://api.dart.dev/dart
 instead of string equality, because native receipts canonicalize paths and OS
 aliases can spell the same directory differently. Android gallery placement uses
 [MediaStore RELATIVE_PATH](https://developer.android.com/reference/android/provider/MediaStore.MediaColumns#RELATIVE_PATH).
+## Qualified hosted sources, 2026-12-13
+
+Desktop `657218a243cdacd4b92519b42b64ee3973b285f1` passed the complete
+[Windows/Linux gate49027245821](https://github.com/Yasomi-Image-Search/Yasomi-Image-Search-Desktop-Dart/actions/runs/49027245821).
+Both real release-controller workloads executed the completed-file identity
+assertion; the Windows benchmark and Linux Xvfb workload were not skipped.
+
+Mobile `398449835800aa610253dcf07646655ee457f75f` passed the complete
+[Android gate49027257319](https://github.com/Yasomi-Image-Search/Yasomi-Image-Search-Mobile-Dart/actions/runs/49027257319),
+including universal/split APK/App Bundle and three native ABIs, actual runtime
+compliance export and the API35 x86_64 emulator. Its prebuilt exact-source export
+test queried `Pictures/Yasomi/artic/`, preserved original bytes, allowed the legacy
+flat fixture and rejected the explicit outside-image/provider/URI/hash cases.
+The real permitted-download/duplicate/cancellation/persistence workflow passed
+with `download_provider_directory=true` asserted.
+
+These are intermediate client qualification results. They do not prove physical
+ARM execution, final centralized installer packages, production signing or later
+source changes. The reporting-link batch is a separate subsequent gate.
