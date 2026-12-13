@@ -46,7 +46,7 @@ void main() {
       'http://example.org/1',
       'https://127.0.0.1/x',
       'https://user:password@example.org/x',
-      'https://example.org/' + 'x' * 4096,
+      'https://example.org/${'x' * 4096}',
     ]) {
       expect(reportingSource(value), isNull);
     }
