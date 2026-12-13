@@ -5,6 +5,20 @@ use std::{
 };
 use yasomi_engine::CancellationToken;
 
+/// Pure URL/IDNA normalization for external navigation; performs no DNS or I/O.
+#[frb(sync)]
+pub fn canonical_public_https(value: String) -> Option<String> {
+    if value.len() > 16 * 1024 {
+        return None;
+    }
+    let url = yasomi_engine::network::public_https(&value).ok()?;
+    let host = url.host_str()?;
+    if host.contains(':') || host.parse::<std::net::IpAddr>().is_ok() {
+        return None;
+    }
+    Some(url.to_string())
+}
+
 struct DownloadJob {
     token: CancellationToken,
     started: bool,
@@ -328,6 +342,15 @@ pub fn init_app() {
 #[cfg(test)]
 mod media_tests {
     use super::*;
+    #[test]
+    fn browser_idna_normalization_preserves_domains_and_rejects_numeric_aliases() {
+        let idn = canonical_public_https("https://bücher.example/艺术".into()).unwrap();
+        assert!(idn.starts_with("https://xn--bcher-kva.example/"));
+        for host in ["127.1", "0177.1", "0x7f.1", "2130706433", "１２７.１", "１２７。１", "①②⑦.①", "𝟙𝟚𝟟.𝟙", "%31%32%37.1", "8.8.8.8"] {
+            assert!(canonical_public_https(format!("https://{host}/")).is_none(), "{host}");
+        }
+        assert!(canonical_public_https(format!("https://example.org/{}", "x".repeat(16 * 1024))).is_none());
+    }
     #[tokio::test(flavor = "current_thread")]
     async fn cancellation_before_worker_start_releases_search_without_parsing_or_network() {
         let job = "unit-delayed-search".to_string();

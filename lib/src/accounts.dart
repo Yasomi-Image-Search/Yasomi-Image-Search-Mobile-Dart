@@ -52,13 +52,23 @@ abstract interface class AccountImageTransport {
 class _NativeAccountImageTransport implements AccountImageTransport {
   const _NativeAccountImageTransport();
   @override
-  void register(String job) { media_native.registerMediaJob(jobId: job); }
+  void register(String job) {
+    media_native.registerMediaJob(jobId: job);
+  }
+
   @override
-  void cancel(String job) { media_native.cancelMediaJob(jobId: job); }
+  void cancel(String job) {
+    media_native.cancelMediaJob(jobId: job);
+  }
+
   @override
-  void discard(String job) { media_native.discardUnstartedMediaJob(jobId: job); }
+  void discard(String job) {
+    media_native.discardUnstartedMediaJob(jobId: job);
+  }
+
   @override
-  Future<Uint8List> bytes(String url, String job) => media_native.pinterestMediaBytes(url: url, jobId: job);
+  Future<Uint8List> bytes(String url, String job) =>
+      media_native.pinterestMediaBytes(url: url, jobId: job);
 }
 
 typedef PrivatePageRequest = Future<String> Function({
@@ -97,7 +107,8 @@ class NativeAccountBackend implements AccountBackend, PrivateAccountMedia {
   final PrivatePageRequest _pageRequest;
   final AccountImageTransport _images;
   static final _sessions = <String, _SessionGate>{};
-  static final _mediaAccounts = <String, ({String account, AccountImageTransport transport})>{};
+  static final _mediaAccounts =
+      <String, ({String account, AccountImageTransport transport})>{};
   _SessionGate _session(String account) =>
       _sessions.putIfAbsent(account, _SessionGate.new);
 
@@ -156,7 +167,7 @@ class NativeAccountBackend implements AccountBackend, PrivateAccountMedia {
     gate.disconnected = true;
     for (final entry
         in _mediaAccounts.entries
-        .where((entry) => entry.value.account == account)
+            .where((entry) => entry.value.account == account)
             .toList()) {
       entry.value.transport.cancel(entry.key);
     }

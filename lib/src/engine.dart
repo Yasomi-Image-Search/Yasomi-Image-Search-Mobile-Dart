@@ -260,8 +260,10 @@ final providersProvider = FutureProvider<List<Json>>(
 );
 
 class NativeEngine implements Engine {
+  static bool _nativeReady = false;
   static Future<void> initialize() async {
     await RustLib.init();
+    _nativeReady = true;
     await NativeEngine().providers();
   }
 
@@ -383,6 +385,14 @@ class NativeEngine implements Engine {
 }
 
 Uri? publicHttps(String? value) {
+  if (NativeEngine._nativeReady) {
+    try {
+      final normalized = native.canonicalPublicHttps(value: value ?? '');
+      return normalized == null ? null : Uri.tryParse(normalized);
+    } catch (_) {
+      return null;
+    }
+  }
   final authority = RegExp(r'^https://([^/?#]*)', caseSensitive: false).firstMatch(value ?? '')?.group(1);
   if (authority == null || authority.contains('%') || authority.contains('\\') || authority.codeUnits.any((c) => c > 0x7f)) {
     return null;

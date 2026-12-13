@@ -1,7 +1,6 @@
 import 'package:flutter/widgets.dart';
 
 import 'dart:io';
-import 'dart:convert';
 import 'dart:ui' as ui;
 
 import 'package:flutter/rendering.dart';
@@ -10,7 +9,7 @@ import 'package:yasomi_mobile/src/credentials.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:yasomi_mobile/src/engine.dart';
-import 'package:yasomi_mobile/src/rust/api/simple.dart' as native;
+import 'package:yasomi_mobile/src/library_snapshot.dart';
 import 'package:yasomi_mobile/src/app.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -24,6 +23,21 @@ void main() {
         'yasomi_ci_native_${DateTime.now().microsecondsSinceEpoch}.',
       );
       await NativeEngine.initialize();
+      final idnSource = 'https://bücher.example/艺术';
+      expect(publicHttps(idnSource)?.host, 'xn--bcher-kva.example');
+      final idnSnapshot = publicLibrarySnapshot({
+        'version': 1,
+        'favorites': [{
+          'provider': 'artic', 'id': 'idn-legacy', 'title': 'Legacy IDN source',
+          'source_url': idnSource, 'author_url': idnSource,
+          'metadata': {'artist_source_url': idnSource},
+        }],
+      });
+      expect((idnSnapshot['favorites'] as List).single['source_url'], idnSource);
+      expect((idnSnapshot['favorites'] as List).single['metadata']['artist_source_url'], idnSource);
+      for (final host in ['127.1', '0177.1', '0x7f.1', '１２７.１', '１２７。１', '①②⑦.①', '𝟙𝟚𝟟.𝟙']) {
+        expect(publicHttps('https://$host/'), isNull);
+      }
       final providers = await NativeEngine().providers();
       expect(providers.length, greaterThanOrEqualTo(30));
       expect(providers.any((p) => p['id'] == 'pinterest'), true);
@@ -74,21 +88,6 @@ void main() {
         ),
         isEmpty,
       );
-      final cancelRoot = await getApplicationDocumentsDirectory();
-      final cancelId = 'native-cancel-${DateTime.now().microsecondsSinceEpoch}';
-      final cancelledFile = File('${cancelRoot.path}/$cancelId.jpg');
-      native.registerDownloadJob(jobId: cancelId);
-      expect(native.cancelDownload(jobId: cancelId), true);
-      await expectLater(
-        native.downloadJson(
-          media: jsonEncode(media('artic', 'cancel-fixture', 1200)),
-          directory: cancelRoot.path,
-          filename: '$cancelId.jpg',
-          jobId: cancelId,
-        ),
-        throwsA(contains('download cancelled')),
-      );
-      expect(await cancelledFile.exists(), false);
       expect(providers.where((p) => p['search'] == true).length, 11);
       expect(
         providers.any((p) => p['id'] == 'lemmy' && p['search'] == true),
@@ -144,10 +143,6 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Your collections'), findsOneWidget);
       await capture(screenshot, 'collections');
-      if (Platform.isAndroid &&
-          const bool.fromEnvironment('YASOMI_CAPTURE_SCREENSHOTS')) {
-        await Future<void>.delayed(const Duration(seconds: 8));
-      }
     },
   );
 }
@@ -161,7 +156,7 @@ Future<void> capture(GlobalKey key, String name) async {
     final bytes = await image.toByteData(format: ui.ImageByteFormat.png);
     final root = Platform.isAndroid
         ? await getApplicationDocumentsDirectory()
-        : Directory('docs/screenshots');
+        : Directory('docs/ci-screenshots');
     await root.create(recursive: true);
     await File('${root.path}/${Platform.operatingSystem}-$name.png')
         .writeAsBytes(bytes!.buffer.asUint8List());

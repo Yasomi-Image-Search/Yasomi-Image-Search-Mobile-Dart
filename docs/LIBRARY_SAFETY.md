@@ -42,12 +42,14 @@ live authorizations. Fixtures do not constitute approved live OAuth proof.
 Official API schema references: https://developer.pinterest.com/docs/api/v5/boards-list/
 and https://developers.pinterest.com/docs/api/v5/pins-list/ . Hosted bridge refresh,
 formatting, native tests and runtime qualification are still required.
-External browser links accept HTTPS ASCII DNS host labels (explicit punycode is
-supported) and reject numeric final labels, legacy IPv4 aliases and raw Unicode
-or escaped host representations. Unicode paths remain supported. This avoids a
-partial IDNA implementation and rejects browser-normalization ambiguities from
-WHATWG URL §3.5: https://url.spec.whatwg.org/#host-parsing . It is a navigation
-syntax policy, not a DNS/public-address guarantee; Rust independently validates
-addresses for native media requests. Existing invalid snapshots remain untouched
-on load/import rejection. `test/browser_links_test.dart` covers decimal/octal/hex
-aliases, width/dot/digit mappings and legitimate source-link targets.
+Production external links use a bounded synchronous Rust URL/IDNA normalizer
+without DNS or network access. Legitimate Unicode and punycode domains remain
+valid, including stored source/creator URLs; browser numeric IPv4 aliases and
+literal IP hosts are rejected after standard normalization. Raw metadata remains
+unchanged when serialized. Before native initialization, fixture-only callers use
+a strict ASCII DNS fallback (including explicit punycode); Unicode paths remain
+supported. The fallback is not the production IDNA implementation. See WHATWG URL
+§3.5: https://url.spec.whatwg.org/#host-parsing . This is navigation syntax policy,
+not a DNS/public-address guarantee; native media networking separately validates
+resolved addresses. Hosted native integration checks legacy-IDN snapshot retention
+and numeric/fullwidth/enclosed digit aliases before broad URL-safety claims.

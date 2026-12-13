@@ -14,11 +14,20 @@ class ImageTransport implements AccountImageTransport {
   final response = Completer<Uint8List>();
   int fetches = 0;
   @override
-  void register(String job) { active.add(job); }
+  void register(String job) {
+    active.add(job);
+  }
+
   @override
-  void cancel(String job) { cancelled.add(job); }
+  void cancel(String job) {
+    cancelled.add(job);
+  }
+
   @override
-  void discard(String job) { active.remove(job); }
+  void discard(String job) {
+    active.remove(job);
+  }
+
   @override
   Future<Uint8List> bytes(String url, String job) {
     if (cancelled.contains(job)) return Future.error(StateError('Cancelled'));
@@ -41,8 +50,15 @@ void main() {
     final id = 'e' * 64;
     final vault = DelayedReadCredentials({'pinterest:$id': 'session-secret'});
     final transport = ImageTransport();
-    final backend = NativeAccountBackend(vault: vault, imageTransport: transport);
-    final image = backend.image(id, 'https://i.pinimg.com/avatar.jpg', 'private-before-read');
+    final backend = NativeAccountBackend(
+      vault: vault,
+      imageTransport: transport,
+    );
+    final image = backend.image(
+      id,
+      'https://i.pinimg.com/avatar.jpg',
+      'private-before-read',
+    );
     expect(transport.active, {'private-before-read'});
     final rejected = expectLater(image, throwsStateError);
     await backend.disconnect(id);
@@ -53,19 +69,29 @@ void main() {
     expect(vault.values, isEmpty);
     expect(vault.writes, 0);
   });
-  test('disconnect suppresses late private bytes from an already-started image', () async {
-    final id = 'f' * 64;
-    final vault = MemoryCredentials({'pinterest:$id': 'session-secret'});
-    final transport = ImageTransport();
-    final backend = NativeAccountBackend(vault: vault, imageTransport: transport);
-    final image = backend.image(id, 'https://i.pinimg.com/avatar.jpg', 'private-after-start');
-    final rejected = expectLater(image, throwsStateError);
-    await transport.started.future;
-    await backend.disconnect(id);
-    transport.response.complete(Uint8List.fromList([1, 2, 3]));
-    await rejected;
-    expect(transport.cancelled, contains('private-after-start'));
-    expect(transport.active, isEmpty);
-    expect(vault.values, isEmpty);
-  });
+  test(
+    'disconnect suppresses late private bytes from an already-started image',
+    () async {
+      final id = 'f' * 64;
+      final vault = MemoryCredentials({'pinterest:$id': 'session-secret'});
+      final transport = ImageTransport();
+      final backend = NativeAccountBackend(
+        vault: vault,
+        imageTransport: transport,
+      );
+      final image = backend.image(
+        id,
+        'https://i.pinimg.com/avatar.jpg',
+        'private-after-start',
+      );
+      final rejected = expectLater(image, throwsStateError);
+      await transport.started.future;
+      await backend.disconnect(id);
+      transport.response.complete(Uint8List.fromList([1, 2, 3]));
+      await rejected;
+      expect(transport.cancelled, contains('private-after-start'));
+      expect(transport.active, isEmpty);
+      expect(vault.values, isEmpty);
+    },
+  );
 }
