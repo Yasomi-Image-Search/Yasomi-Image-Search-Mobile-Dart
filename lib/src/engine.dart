@@ -385,19 +385,21 @@ class NativeEngine implements Engine {
 }
 
 Uri? publicHttps(String? value) {
+  final raw = value ?? '';
+  if (raw.isEmpty || raw.length > 16 * 1024) return null;
   if (NativeEngine._nativeReady) {
     try {
-      final normalized = native.canonicalPublicHttps(value: value ?? '');
+      final normalized = native.canonicalPublicHttps(value: raw);
       return normalized == null ? null : Uri.tryParse(normalized);
     } catch (_) {
       return null;
     }
   }
-  final authority = RegExp(r'^https://([^/?#]*)', caseSensitive: false).firstMatch(value ?? '')?.group(1);
+  final authority = RegExp(r'^https://([^/?#]*)', caseSensitive: false).firstMatch(raw)?.group(1);
   if (authority == null || authority.contains('%') || authority.contains('\\') || authority.codeUnits.any((c) => c > 0x7f)) {
     return null;
   }
-  final uri = Uri.tryParse(value ?? '');
+  final uri = Uri.tryParse(raw);
   if (uri == null ||
       uri.scheme != 'https' ||
       uri.host.isEmpty ||
