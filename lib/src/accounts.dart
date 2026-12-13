@@ -12,7 +12,7 @@ import 'rust/api/accounts.dart' as native;
 import 'credentials.dart';
 import 'media.dart';
 import 'private_account_rows.dart';
-import 'rust/api/simple.dart' as mediaNative;
+import 'rust/api/simple.dart' as media_native;
 
 /// Only public account identities belong in SharedPreferences. Sessions are held
 /// exclusively by the OS credential vault, never by library/preferences exports.
@@ -132,8 +132,11 @@ class NativeAccountBackend implements AccountBackend, PrivateAccountMedia {
     final gate = _session(account);
     gate.epoch++;
     gate.disconnected = true;
-    for (final entry in _mediaAccounts.entries.where((entry) => entry.value == account).toList()) {
-      mediaNative.cancelMediaJob(jobId: entry.key);
+    for (final entry
+        in _mediaAccounts.entries
+            .where((entry) => entry.value == account)
+            .toList()) {
+      media_native.cancelMediaJob(jobId: entry.key);
     }
     await gate.run(() async {
       await _vault.delete(key: _key(account));
@@ -152,25 +155,27 @@ class NativeAccountBackend implements AccountBackend, PrivateAccountMedia {
     final key = _key(account);
     final gate = _session(account);
     final epoch = gate.epoch;
-    mediaNative.registerMediaJob(jobId: job);
+    media_native.registerMediaJob(jobId: job);
     _mediaAccounts[job] = account;
     try {
       final saved = await _vault.read(key: key);
       if (saved == null || gate.disconnected || gate.epoch != epoch) {
         throw StateError('Account disconnected');
       }
-      final bytes = await mediaNative.pinterestMediaBytes(url: url, jobId: job);
-      if (gate.disconnected || gate.epoch != epoch) { throw StateError('Account disconnected'); }
+      final bytes = await media_native.pinterestMediaBytes(url: url, jobId: job);
+      if (gate.disconnected || gate.epoch != epoch) {
+        throw StateError('Account disconnected');
+      }
       return bytes;
     } finally {
-      mediaNative.discardUnstartedMediaJob(jobId: job);
+      media_native.discardUnstartedMediaJob(jobId: job);
       _mediaAccounts.remove(job);
     }
   }
 
   @override
   Future<void> cancelImage(String job) async {
-    mediaNative.cancelMediaJob(jobId: job);
+    media_native.cancelMediaJob(jobId: job);
   }
 
   @override
@@ -224,12 +229,18 @@ class AccountManager extends ConsumerStatefulWidget {
 }
 
 class PrivateAccountImage extends ConsumerStatefulWidget {
-  const PrivateAccountImage({super.key, required this.account, required this.url, this.size = 64});
+  const PrivateAccountImage({
+    super.key,
+    required this.account,
+    required this.url,
+    this.size = 64,
+  });
   final String account;
   final String? url;
   final double size;
   @override
-  ConsumerState<PrivateAccountImage> createState() => _PrivateAccountImageState();
+  ConsumerState<PrivateAccountImage> createState() =>
+      _PrivateAccountImageState();
 }
 
 class _PrivateAccountImageState extends ConsumerState<PrivateAccountImage> {
@@ -240,19 +251,29 @@ class _PrivateAccountImageState extends ConsumerState<PrivateAccountImage> {
   Uint8List? bytes;
   bool loading = false;
   @override
-  void initState() { super.initState(); load(); }
+  void initState() {
+    super.initState();
+    load();
+  }
+
   @override
   void didUpdateWidget(covariant PrivateAccountImage oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.account != widget.account || oldWidget.url != widget.url) { load(); }
+    if (oldWidget.account != widget.account || oldWidget.url != widget.url) {
+      load();
+    }
   }
+
   void cancel() {
     generation++;
     final old = job;
     final backend = loader;
     job = null;
-    if (old != null && backend != null) { unawaited(backend.cancelImage(old).catchError((Object _) {})); }
+    if (old != null && backend != null) {
+      unawaited(backend.cancelImage(old).catchError((Object _) {}));
+    }
   }
+
   Future<void> load() async {
     cancel();
     bytes = null;
@@ -263,27 +284,52 @@ class _PrivateAccountImageState extends ConsumerState<PrivateAccountImage> {
       loading = false;
       return;
     }
-    loader = backend;
-    final own = 'private-image-${DateTime.now().microsecondsSinceEpoch}-${sequence++}';
+    final images = backend as PrivateAccountMedia;
+    loader = images;
+    final own =
+        'private-image-${DateTime.now().microsecondsSinceEpoch}-${sequence++}';
     job = own;
     loading = true;
     try {
-      final result = await backend.image(widget.account, url, own);
-      if (mounted && id == generation) { setState(() => bytes = result); }
+      final result = await images.image(widget.account, url, own);
+      if (mounted && id == generation) {
+        setState(() => bytes = result);
+      }
     } catch (_) {
       // Private URLs and account failures are intentionally absent from diagnostics.
     } finally {
-      if (mounted && id == generation) { setState(() { loading = false; job = null; }); }
+      if (mounted && id == generation) {
+        setState(() {
+          loading = false;
+          job = null;
+        });
+      }
     }
   }
+
   @override
-  void dispose() { cancel(); bytes = null; super.dispose(); }
+  void dispose() {
+    cancel();
+    bytes = null;
+    super.dispose();
+  }
+
   @override
-  Widget build(BuildContext context) => SizedBox(width: widget.size, height: widget.size,
-    child: ClipRRect(borderRadius: BorderRadius.circular(12), child: bytes != null
-      ? BoundedMedia(bytes: bytes!, size: widget.size.round(), fit: BoxFit.cover)
-      : loading ? const Center(child: CircularProgressIndicator(strokeWidth: 2))
-      : const Icon(Icons.account_circle_outlined)),
+  Widget build(BuildContext context) => SizedBox(
+    width: widget.size,
+    height: widget.size,
+    child: ClipRRect(
+      borderRadius: BorderRadius.circular(12),
+      child: bytes != null
+          ? BoundedMedia(
+              bytes: bytes!,
+              size: widget.size.round(),
+              fit: BoxFit.cover,
+            )
+          : loading
+          ? const Center(child: CircularProgressIndicator(strokeWidth: 2))
+          : const Icon(Icons.account_circle_outlined),
+    ),
   );
 }
 
@@ -451,7 +497,11 @@ class _AccountManagerState extends ConsumerState<AccountManager> {
         ...identities.map(
           (account) => Card(
             child: ListTile(
-              leading: PrivateAccountImage(account: account['id'] as String, url: privateImageUrl(account['avatar_url']), size: 48),
+              leading: PrivateAccountImage(
+                account: account['id'] as String,
+                url: privateImageUrl(account['avatar_url']),
+                size: 48,
+              ),
               title: Text(
                 account['username'] as String? ?? 'Pinterest account',
               ),
@@ -530,10 +580,14 @@ class _AccountContentState extends ConsumerState<AccountContent> {
     query.dispose();
     super.dispose();
   }
+
   @override
   void didUpdateWidget(covariant AccountContent oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.account['id'] != widget.account['id']) { query.clear(); load(); }
+    if (oldWidget.account['id'] != widget.account['id']) {
+      query.clear();
+      load();
+    }
   }
 
   Future<void> load({bool more = false}) async {
@@ -559,10 +613,15 @@ class _AccountContentState extends ConsumerState<AccountContent> {
           );
       if (mounted && id == generation) {
         final next = page['bookmark'];
-        if (next != null && (next is! String || next.length > 4096)) { throw const FormatException('Invalid account page cursor'); }
+        if (next != null && (next is! String || next.length > 4096)) {
+          throw const FormatException('Invalid account page cursor');
+        }
         setState(() {
           final incoming = (page['items'] as List).cast<Json>();
-          final distinct = {...items.map((row) => row['id']), ...incoming.map((row) => row['id'])}.length;
+          final distinct = {
+            ...items.map((row) => row['id']),
+            ...incoming.map((row) => row['id']),
+          }.length;
           final window = privateAccountWindow(items, incoming);
           releasedRows += distinct - window.length;
           items = window;
@@ -580,21 +639,44 @@ class _AccountContentState extends ConsumerState<AccountContent> {
     }
   }
 
-  Future<void> showDetails(Json item) => showDialog<void>(context: context,
+  Future<void> showDetails(Json item) => showDialog<void>(
+    context: context,
     builder: (context) => AlertDialog(
-      title: Text(item['name'] as String? ?? item['title'] as String? ?? 'Account item'),
-      content: SizedBox(width: 440, height: 360, child: SingleChildScrollView(child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start, children: [
-          PrivateAccountImage(account: widget.account['id'] as String, url: item['preview_url'] as String?, size: 192),
-          const SizedBox(height: 12),
-          if (item['owner_username'] != null) Text('Board owner: ${item['owner_username']}'),
-          if (item['privacy'] != null) Text('Provider privacy: ${item['privacy']}'),
-          SelectableText(item['description'] as String? ?? ''),
-          const SizedBox(height: 12),
-          const Text('Private read-only content. No favorite, public cache, export or download action is enabled here.'),
-        ],
-      ))),
-      actions: [TextButton(onPressed: () => Navigator.pop(context), child: const Text('Close'))],
+      title: Text(
+        item['name'] as String? ?? item['title'] as String? ?? 'Account item',
+      ),
+      content: SizedBox(
+        width: 440,
+        height: 360,
+        child: SingleChildScrollView(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              PrivateAccountImage(
+                account: widget.account['id'] as String,
+                url: item['preview_url'] as String?,
+                size: 192,
+              ),
+              const SizedBox(height: 12),
+              if (item['owner_username'] != null)
+                Text('Board owner: ${item['owner_username']}'),
+              if (item['privacy'] != null)
+                Text('Provider privacy: ${item['privacy']}'),
+              SelectableText(item['description'] as String? ?? ''),
+              const SizedBox(height: 12),
+              const Text(
+                'Private read-only content. No favorite, public cache, export or download action is enabled here.',
+              ),
+            ],
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Close'),
+        ),
+      ],
     ),
   );
 
@@ -606,9 +688,17 @@ class _AccountContentState extends ConsumerState<AccountContent> {
     body: Column(
       children: [
         ListTile(
-          leading: PrivateAccountImage(account: widget.account['id'] as String, url: privateImageUrl(widget.account['avatar_url']), size: 48),
-          title: Text(widget.account['username'] as String? ?? 'Pinterest account'),
-          subtitle: const Text('Read-only private account session · no public cache or library export'),
+          leading: PrivateAccountImage(
+            account: widget.account['id'] as String,
+            url: privateImageUrl(widget.account['avatar_url']),
+            size: 48,
+          ),
+          title: Text(
+            widget.account['username'] as String? ?? 'Pinterest account',
+          ),
+          subtitle: const Text(
+            'Read-only private account session · no public cache or library export',
+          ),
         ),
         Padding(
           padding: const EdgeInsets.all(12),
@@ -652,7 +742,13 @@ class _AccountContentState extends ConsumerState<AccountContent> {
           ),
         ),
         if (loading) const LinearProgressIndicator(),
-        if (releasedRows > 0) Padding(padding: const EdgeInsets.all(8), child: Text('$releasedRows earlier account rows released from memory; current window is limited to 300 rows / 2 MiB.')),
+        if (releasedRows > 0)
+          Padding(
+            padding: const EdgeInsets.all(8),
+            child: Text(
+              '$releasedRows earlier account rows released from memory; current window is limited to 300 rows / 2 MiB.',
+            ),
+          ),
         if (error != null)
           ListTile(
             title: Text(error!),
@@ -672,8 +768,16 @@ class _AccountContentState extends ConsumerState<AccountContent> {
                 )
                 .map(
                   (item) => ListTile(
-                    leading: PrivateAccountImage(account: widget.account['id'] as String, url: item['preview_url'] as String?, size: 64),
-                    trailing: IconButton(tooltip: 'Account item details', icon: const Icon(Icons.info_outline), onPressed: () => showDetails(item)),
+                    leading: PrivateAccountImage(
+                      account: widget.account['id'] as String,
+                      url: item['preview_url'] as String?,
+                      size: 64,
+                    ),
+                    trailing: IconButton(
+                      tooltip: 'Account item details',
+                      icon: const Icon(Icons.info_outline),
+                      onPressed: () => showDetails(item),
+                    ),
                     title: Text(
                       item['name'] as String? ??
                           item['title'] as String? ??

@@ -1176,8 +1176,13 @@ class _HomeState extends ConsumerState<_Home> {
         IconButton(
           tooltip: 'Account manager',
           icon: Badge(
-            isLabelVisible: ref.watch(connectedAccountsProvider).asData?.value.isNotEmpty == true,
-            label: Text('${ref.watch(connectedAccountsProvider).asData?.value.length ?? 0}', semanticsLabel: 'Saved Pinterest account sessions'),
+            isLabelVisible:
+                ref.watch(connectedAccountsProvider).asData?.value.isNotEmpty ==
+                true,
+            label: Text(
+              '${ref.watch(connectedAccountsProvider).asData?.value.length ?? 0}',
+              semanticsLabel: 'Saved Pinterest account sessions',
+            ),
             child: const Icon(Icons.account_circle_outlined),
           ),
           onPressed: () => Navigator.push(

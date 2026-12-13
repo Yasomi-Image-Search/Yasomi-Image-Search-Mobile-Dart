@@ -7,8 +7,8 @@ import '../frb_generated.dart';
 
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `jobs`, `media_jobs`, `searches`
-// These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `DownloadJob`, `SearchJob`
+// These functions are ignored because they are not marked as `pub`: `jobs`, `media_jobs`, `media_slots`, `searches`, `start_media_job`
+// These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `DownloadJob`, `MediaJob`, `SearchJob`
 
 void registerMediaJob({required String jobId}) =>
     RustLib.instance.api.crateApiSimpleRegisterMediaJob(jobId: jobId);
@@ -16,12 +16,24 @@ void registerMediaJob({required String jobId}) =>
 bool cancelMediaJob({required String jobId}) =>
     RustLib.instance.api.crateApiSimpleCancelMediaJob(jobId: jobId);
 
+bool discardUnstartedMediaJob({required String jobId}) =>
+    RustLib.instance.api.crateApiSimpleDiscardUnstartedMediaJob(jobId: jobId);
+
 Future<Uint8List> mediaBytes({
   required String provider,
   required String url,
   required String jobId,
 }) => RustLib.instance.api.crateApiSimpleMediaBytes(
   provider: provider,
+  url: url,
+  jobId: jobId,
+);
+
+/// Ephemeral account imagery never enters the public thumbnail cache or disk.
+Future<Uint8List> pinterestMediaBytes({
+  required String url,
+  required String jobId,
+}) => RustLib.instance.api.crateApiSimplePinterestMediaBytes(
   url: url,
   jobId: jobId,
 );

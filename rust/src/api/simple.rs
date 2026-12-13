@@ -47,7 +47,13 @@ pub fn register_media_job(job_id: String) -> Result<(), String> {
     if jobs.len() >= 128 || jobs.contains_key(&job_id) {
         return Err("too many pending media requests".into());
     }
-    jobs.insert(job_id, MediaJob { token: CancellationToken::new(), started: false });
+    jobs.insert(
+        job_id,
+        MediaJob {
+            token: CancellationToken::new(),
+            started: false,
+        },
+    );
     Ok(())
 }
 
@@ -380,16 +386,30 @@ mod media_tests {
     }
     #[tokio::test(flavor = "current_thread")]
     async fn private_image_rejections_and_prestart_cancellation_release_jobs() {
-        for (index, url) in ["https://example.org/private.jpg", "http://i.pinimg.com/image.jpg", "https://i.pinimg.com:444/image.jpg"].into_iter().enumerate() {
+        for (index, url) in [
+            "https://example.org/private.jpg",
+            "http://i.pinimg.com/image.jpg",
+            "https://i.pinimg.com:444/image.jpg",
+        ]
+        .into_iter()
+        .enumerate()
+        {
             let job = format!("private-reject-{index}");
             register_media_job(job.clone()).unwrap();
-            assert!(pinterest_media_bytes(url.into(), job.clone()).await.is_err());
+            assert!(pinterest_media_bytes(url.into(), job.clone())
+                .await
+                .is_err());
             assert!(!cancel_media_job(job));
         }
         let job = "private-before-start".to_string();
         register_media_job(job.clone()).unwrap();
         assert!(cancel_media_job(job.clone()));
-        assert_eq!(pinterest_media_bytes("https://i.pinimg.com/image.jpg".into(), job.clone()).await.unwrap_err(), "account media cancelled");
+        assert_eq!(
+            pinterest_media_bytes("https://i.pinimg.com/image.jpg".into(), job.clone())
+                .await
+                .unwrap_err(),
+            "account media cancelled"
+        );
         assert!(!cancel_media_job(job));
     }
     #[test]
