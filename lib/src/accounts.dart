@@ -42,6 +42,25 @@ abstract interface class PrivateAccountMedia {
   Future<void> cancelImage(String job);
 }
 
+abstract interface class AccountImageTransport {
+  void register(String job);
+  void cancel(String job);
+  void discard(String job);
+  Future<Uint8List> bytes(String url, String job);
+}
+
+class _NativeAccountImageTransport implements AccountImageTransport {
+  const _NativeAccountImageTransport();
+  @override
+  void register(String job) { media_native.registerMediaJob(jobId: job); }
+  @override
+  void cancel(String job) { media_native.cancelMediaJob(jobId: job); }
+  @override
+  void discard(String job) { media_native.discardUnstartedMediaJob(jobId: job); }
+  @override
+  Future<Uint8List> bytes(String url, String job) => media_native.pinterestMediaBytes(url: url, jobId: job);
+}
+
 typedef PrivatePageRequest = Future<String> Function({
   required String session,
   required String kind,
@@ -70,12 +89,15 @@ class NativeAccountBackend implements AccountBackend, PrivateAccountMedia {
   NativeAccountBackend({
     CredentialStore? vault,
     PrivatePageRequest? pageRequest,
+    AccountImageTransport? imageTransport,
   }) : _vault = vault ?? const CredentialStore(),
-       _pageRequest = pageRequest ?? native.pinterestPage;
+       _pageRequest = pageRequest ?? native.pinterestPage,
+       _images = imageTransport ?? const _NativeAccountImageTransport();
   final CredentialStore _vault;
   final PrivatePageRequest _pageRequest;
+  final AccountImageTransport _images;
   static final _sessions = <String, _SessionGate>{};
-  static final _mediaAccounts = <String, String>{};
+  static final _mediaAccounts = <String, ({String account, AccountImageTransport transport})>{};
   _SessionGate _session(String account) =>
       _sessions.putIfAbsent(account, _SessionGate.new);
 
@@ -134,9 +156,9 @@ class NativeAccountBackend implements AccountBackend, PrivateAccountMedia {
     gate.disconnected = true;
     for (final entry
         in _mediaAccounts.entries
-            .where((entry) => entry.value == account)
+        .where((entry) => entry.value.account == account)
             .toList()) {
-      media_native.cancelMediaJob(jobId: entry.key);
+      entry.value.transport.cancel(entry.key);
     }
     await gate.run(() async {
       await _vault.delete(key: _key(account));
@@ -155,27 +177,27 @@ class NativeAccountBackend implements AccountBackend, PrivateAccountMedia {
     final key = _key(account);
     final gate = _session(account);
     final epoch = gate.epoch;
-    media_native.registerMediaJob(jobId: job);
-    _mediaAccounts[job] = account;
+    _images.register(job);
+    _mediaAccounts[job] = (account: account, transport: _images);
     try {
       final saved = await _vault.read(key: key);
       if (saved == null || gate.disconnected || gate.epoch != epoch) {
         throw StateError('Account disconnected');
       }
-      final bytes = await media_native.pinterestMediaBytes(url: url, jobId: job);
+      final bytes = await _images.bytes(url, job);
       if (gate.disconnected || gate.epoch != epoch) {
         throw StateError('Account disconnected');
       }
       return bytes;
     } finally {
-      media_native.discardUnstartedMediaJob(jobId: job);
+      _images.discard(job);
       _mediaAccounts.remove(job);
     }
   }
 
   @override
   Future<void> cancelImage(String job) async {
-    media_native.cancelMediaJob(jobId: job);
+    _mediaAccounts[job]?.transport.cancel(job);
   }
 
   @override
