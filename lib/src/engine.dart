@@ -392,13 +392,19 @@ Uri? publicHttps(String? value) {
     return null;
   }
   final host = uri.host.toLowerCase();
+  final labels = host.split('.');
+  final dnsLabel = RegExp(r'^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$');
+  // Browsers map Unicode/escaped hosts and legacy numeric IPv4 differently to Uri.
+  // Accept ASCII DNS labels (including punycode), never a numeric final label.
   if (!host.contains('.') ||
+      host.length > 253 ||
+      labels.any((label) => !dnsLabel.hasMatch(label)) ||
+      RegExp(r'^(?:[0-9]+|0x[0-9a-f]*)$').hasMatch(labels.last) ||
       host.endsWith('.') ||
       host == 'localhost' ||
       host.endsWith('.localhost') ||
       host.endsWith('.local') ||
-      host.contains(':') ||
-      RegExp(r'^\d+\.\d+\.\d+\.\d+$').hasMatch(host)) {
+      host.contains(':')) {
     return null;
   }
   return uri;
