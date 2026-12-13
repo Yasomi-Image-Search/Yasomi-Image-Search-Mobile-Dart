@@ -174,16 +174,22 @@ void main() {
       await tester.pumpAndSettle();
       final dynamic state = tester.state(find.byType(YasomiApp));
       expect(state.favorites['artic:idn-legacy']['source_url'], idnSource);
-      final idnBackupRoot = await Directory.systemTemp.createTemp('yasomi-idn-native-');
+      final idnBackupRoot = await Directory.systemTemp.createTemp(
+        'yasomi-idn-native-',
+      );
       try {
-        final backup = await state.exportLibrary(destination: idnBackupRoot) as String;
+        final backup =
+            await state.exportLibrary(destination: idnBackupRoot) as String;
         state.favorite(idnRecord);
         await state.save();
         expect(state.favorites, isEmpty);
         await state.importLibrary(backup, engine: NativeEngine());
         expect(state.favorites['artic:idn-legacy']['source_url'], idnSource);
         expect(state.favorites['artic:idn-legacy']['author_url'], idnSource);
-        expect(state.favorites['artic:idn-legacy']['metadata']['artist_source_url'], idnSource);
+        expect(
+          state.favorites['artic:idn-legacy']['metadata']['artist_source_url'],
+          idnSource,
+        );
       } finally {
         await idnBackupRoot.delete(recursive: true);
       }
