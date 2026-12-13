@@ -8,7 +8,7 @@ void main() {
       '0x7f000001', '017700000001', '127.0x', '127.1.', '%31%32%37.1',
       '１２７.１', '１２７。１', '１２７．１', '１２７｡１', '①②⑦.①',
       '𝟙𝟚𝟟.𝟙', '%EF%BC%91%EF%BC%92%EF%BC%97.1', 'localhost',
-      'host.local', 'host.localhost', '[::1]', 'example..org',
+      'host.local', 'host.localhost', '[::1]', 'example..org', '%65xample.org',
     ]) {
       expect(publicHttps('https://$host/image'), isNull, reason: host);
     }

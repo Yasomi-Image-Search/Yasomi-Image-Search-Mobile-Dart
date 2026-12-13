@@ -383,6 +383,10 @@ class NativeEngine implements Engine {
 }
 
 Uri? publicHttps(String? value) {
+  final authority = RegExp(r'^https://([^/?#]*)', caseSensitive: false).firstMatch(value ?? '')?.group(1);
+  if (authority == null || authority.contains('%') || authority.contains('\\') || authority.codeUnits.any((c) => c > 0x7f)) {
+    return null;
+  }
   final uri = Uri.tryParse(value ?? '');
   if (uri == null ||
       uri.scheme != 'https' ||
