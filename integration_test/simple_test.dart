@@ -141,6 +141,9 @@ void main() {
         throwsA(contains('non-public IP address')),
       );
 
+      final idnRecord = (idnSnapshot['favorites'] as List).single as Json;
+      final idnPreferences = await SharedPreferences.getInstance();
+      await idnPreferences.setStringList('favorites', [jsonEncode(idnRecord)]);
       final screenshot = GlobalKey();
       await tester.pumpWidget(
         RepaintBoundary(
@@ -148,6 +151,22 @@ void main() {
           child: const ProviderScope(child: YasomiApp()),
         ),
       );
+      await tester.pumpAndSettle();
+      final dynamic state = tester.state(find.byType(YasomiApp));
+      expect(state.favorites['artic:idn-legacy']['source_url'], idnSource);
+      final idnBackupRoot = await Directory.systemTemp.createTemp('yasomi-idn-native-');
+      try {
+        final backup = await state.exportLibrary(destination: idnBackupRoot) as String;
+        state.favorite(idnRecord);
+        await state.save();
+        expect(state.favorites, isEmpty);
+        await state.importLibrary(backup, engine: NativeEngine());
+        expect(state.favorites['artic:idn-legacy']['source_url'], idnSource);
+        expect(state.favorites['artic:idn-legacy']['author_url'], idnSource);
+        expect(state.favorites['artic:idn-legacy']['metadata']['artist_source_url'], idnSource);
+      } finally {
+        await idnBackupRoot.delete(recursive: true);
+      }
       await tester.pumpAndSettle();
       expect(find.text('Hybrid Search'), findsOneWidget);
       await capture(screenshot, 'home');
