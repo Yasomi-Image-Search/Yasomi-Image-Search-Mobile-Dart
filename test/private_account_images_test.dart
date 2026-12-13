@@ -88,12 +88,25 @@ void main() {
       await tester.pump();
       expect(find.byType(BoundedMedia), findsNothing);
       backend.jobs.values.last.complete(fixture);
-      for (var i = 0; i < 30 && find.byWidgetPredicate((w) => w is RawImage && w.image != null).evaluate().isEmpty; i++) {
-        await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
+      for (
+        var i = 0;
+        i < 30 &&
+            find
+                .byWidgetPredicate((w) => w is RawImage && w.image != null)
+                .evaluate()
+                .isEmpty;
+        i++
+      ) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 20)),
+        );
         await tester.pump();
       }
       expect(find.byType(BoundedMedia), findsOneWidget);
-      expect(find.byWidgetPredicate((w) => w is RawImage && w.image != null), findsOneWidget);
+      expect(
+        find.byWidgetPredicate((w) => w is RawImage && w.image != null),
+        findsOneWidget,
+      );
       await tester.pumpWidget(image('alice'));
       await tester.pump();
       expect(find.byType(BoundedMedia), findsNothing);

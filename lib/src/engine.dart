@@ -395,8 +395,14 @@ Uri? publicHttps(String? value) {
       return null;
     }
   }
-  final authority = RegExp(r'^https://([^/?#]*)', caseSensitive: false).firstMatch(raw)?.group(1);
-  if (authority == null || authority.contains('%') || authority.contains('\\') || authority.codeUnits.any((c) => c > 0x7f)) {
+  final authority = RegExp(
+    r'^https://([^/?#]*)',
+    caseSensitive: false,
+  ).firstMatch(raw)?.group(1);
+  if (authority == null ||
+      authority.contains('%') ||
+      authority.contains('\\') ||
+      authority.codeUnits.any((c) => c > 0x7f)) {
     return null;
   }
   final uri = Uri.tryParse(raw);

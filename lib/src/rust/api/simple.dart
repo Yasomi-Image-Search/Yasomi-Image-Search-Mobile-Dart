@@ -10,6 +10,10 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 // These functions are ignored because they are not marked as `pub`: `jobs`, `media_jobs`, `media_slots`, `searches`, `start_media_job`
 // These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `DownloadJob`, `MediaJob`, `SearchJob`
 
+/// Pure URL/IDNA normalization for external navigation; performs no DNS or I/O.
+String? canonicalPublicHttps({required String value}) =>
+    RustLib.instance.api.crateApiSimpleCanonicalPublicHttps(value: value);
+
 void registerMediaJob({required String jobId}) =>
     RustLib.instance.api.crateApiSimpleRegisterMediaJob(jobId: jobId);
 

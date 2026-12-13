@@ -29,15 +29,35 @@ void main() {
       expect(publicHttps(idnSource)?.host, 'xn--bcher-kva.example');
       final idnSnapshot = publicLibrarySnapshot({
         'version': 1,
-        'favorites': [{
-          'provider': 'artic', 'id': 'idn-legacy', 'title': 'Legacy IDN source',
-          'source_url': idnSource, 'author_url': idnSource,
-          'metadata': {'artist_source_url': idnSource},
-        }],
+        'favorites': [
+          {
+            'provider': 'artic',
+            'id': 'idn-legacy',
+            'title': 'Legacy IDN source',
+            'source_url': idnSource,
+            'author_url': idnSource,
+            'metadata': {'artist_source_url': idnSource},
+          },
+        ],
       });
-      expect((idnSnapshot['favorites'] as List).single['source_url'], idnSource);
-      expect((idnSnapshot['favorites'] as List).single['metadata']['artist_source_url'], idnSource);
-      for (final host in ['127.1', '0177.1', '0x7f.1', '１２７.１', '１２７。１', '①②⑦.①', '𝟙𝟚𝟟.𝟙']) {
+      expect(
+        (idnSnapshot['favorites'] as List).single['source_url'],
+        idnSource,
+      );
+      expect(
+        (idnSnapshot['favorites'] as List)
+            .single['metadata']['artist_source_url'],
+        idnSource,
+      );
+      for (final host in [
+        '127.1',
+        '0177.1',
+        '0x7f.1',
+        '１２７.１',
+        '１２７。１',
+        '①②⑦.①',
+        '𝟙𝟚𝟟.𝟙',
+      ]) {
         expect(publicHttps('https://$host/'), isNull);
       }
       final providers = await NativeEngine().providers();

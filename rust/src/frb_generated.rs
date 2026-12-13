@@ -37,7 +37,7 @@ flutter_rust_bridge::frb_generated_boilerplate!(
     default_rust_auto_opaque = RustAutoOpaqueMoi,
 );
 pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_VERSION: &str = "2.11.1";
-pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = 48133263;
+pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = 1314971875;
 
 // Section: executor
 
@@ -132,6 +132,37 @@ fn wire__crate__api__simple__cancel_search_impl(
             deserializer.end();
             transform_result_sse::<_, ()>((move || {
                 let output_ok = Result::<_, ()>::Ok(crate::api::simple::cancel_search(api_job_id))?;
+                Ok(output_ok)
+            })())
+        },
+    )
+}
+fn wire__crate__api__simple__canonical_public_https_impl(
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "canonical_public_https",
+            port: None,
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_value = <String>::sse_decode(&mut deserializer);
+            deserializer.end();
+            transform_result_sse::<_, ()>((move || {
+                let output_ok =
+                    Result::<_, ()>::Ok(crate::api::simple::canonical_public_https(api_value))?;
                 Ok(output_ok)
             })())
         },
@@ -1061,36 +1092,36 @@ fn pde_ffi_dispatcher_primary_impl(
 ) {
     // Codec=Pde (Serialization + dispatch), see doc to use other codecs
     match func_id {
-        4 => wire__crate__api__simple__check_updates_json_impl(port, ptr, rust_vec_len, data_len),
-        5 => wire__crate__api__simple__clear_media_cache_impl(port, ptr, rust_vec_len, data_len),
-        6 => {
+        5 => wire__crate__api__simple__check_updates_json_impl(port, ptr, rust_vec_len, data_len),
+        6 => wire__crate__api__simple__clear_media_cache_impl(port, ptr, rust_vec_len, data_len),
+        7 => {
             wire__crate__api__simple__configure_media_cache_impl(port, ptr, rust_vec_len, data_len)
         }
-        8 => wire__crate__api__simple__download_json_impl(port, ptr, rust_vec_len, data_len),
-        9 => wire__crate__api__simple__download_progress_impl(port, ptr, rust_vec_len, data_len),
-        10 => wire__crate__api__simple__init_app_impl(port, ptr, rust_vec_len, data_len),
-        11 => wire__crate__api__simple__media_bytes_impl(port, ptr, rust_vec_len, data_len),
-        12 => wire__crate__api__accounts__pinterest_begin_impl(port, ptr, rust_vec_len, data_len),
-        13 => wire__crate__api__accounts__pinterest_cancel_impl(port, ptr, rust_vec_len, data_len),
-        14 => {
+        9 => wire__crate__api__simple__download_json_impl(port, ptr, rust_vec_len, data_len),
+        10 => wire__crate__api__simple__download_progress_impl(port, ptr, rust_vec_len, data_len),
+        11 => wire__crate__api__simple__init_app_impl(port, ptr, rust_vec_len, data_len),
+        12 => wire__crate__api__simple__media_bytes_impl(port, ptr, rust_vec_len, data_len),
+        13 => wire__crate__api__accounts__pinterest_begin_impl(port, ptr, rust_vec_len, data_len),
+        14 => wire__crate__api__accounts__pinterest_cancel_impl(port, ptr, rust_vec_len, data_len),
+        15 => {
             wire__crate__api__simple__pinterest_media_bytes_impl(port, ptr, rust_vec_len, data_len)
         }
-        15 => wire__crate__api__accounts__pinterest_page_impl(port, ptr, rust_vec_len, data_len),
-        16 => wire__crate__api__accounts__pinterest_poll_impl(port, ptr, rust_vec_len, data_len),
-        17 => {
+        16 => wire__crate__api__accounts__pinterest_page_impl(port, ptr, rust_vec_len, data_len),
+        17 => wire__crate__api__accounts__pinterest_poll_impl(port, ptr, rust_vec_len, data_len),
+        18 => {
             wire__crate__api__simple__present_results_json_impl(port, ptr, rust_vec_len, data_len)
         }
-        18 => wire__crate__api__simple__providers_json_impl(port, ptr, rust_vec_len, data_len),
-        22 => wire__crate__api__simple__search_cancellable_json_impl(
+        19 => wire__crate__api__simple__providers_json_impl(port, ptr, rust_vec_len, data_len),
+        23 => wire__crate__api__simple__search_cancellable_json_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        23 => wire__crate__api__simple__search_json_impl(port, ptr, rust_vec_len, data_len),
-        24 => wire__crate__api__accounts__vault_delete_impl(port, ptr, rust_vec_len, data_len),
-        25 => wire__crate__api__accounts__vault_read_impl(port, ptr, rust_vec_len, data_len),
-        26 => wire__crate__api__accounts__vault_write_impl(port, ptr, rust_vec_len, data_len),
+        24 => wire__crate__api__simple__search_json_impl(port, ptr, rust_vec_len, data_len),
+        25 => wire__crate__api__accounts__vault_delete_impl(port, ptr, rust_vec_len, data_len),
+        26 => wire__crate__api__accounts__vault_read_impl(port, ptr, rust_vec_len, data_len),
+        27 => wire__crate__api__accounts__vault_write_impl(port, ptr, rust_vec_len, data_len),
         _ => unreachable!(),
     }
 }
@@ -1106,12 +1137,13 @@ fn pde_ffi_dispatcher_sync_impl(
         1 => wire__crate__api__simple__cancel_download_impl(ptr, rust_vec_len, data_len),
         2 => wire__crate__api__simple__cancel_media_job_impl(ptr, rust_vec_len, data_len),
         3 => wire__crate__api__simple__cancel_search_impl(ptr, rust_vec_len, data_len),
-        7 => {
+        4 => wire__crate__api__simple__canonical_public_https_impl(ptr, rust_vec_len, data_len),
+        8 => {
             wire__crate__api__simple__discard_unstarted_media_job_impl(ptr, rust_vec_len, data_len)
         }
-        19 => wire__crate__api__simple__register_download_job_impl(ptr, rust_vec_len, data_len),
-        20 => wire__crate__api__simple__register_media_job_impl(ptr, rust_vec_len, data_len),
-        21 => wire__crate__api__simple__register_search_job_impl(ptr, rust_vec_len, data_len),
+        20 => wire__crate__api__simple__register_download_job_impl(ptr, rust_vec_len, data_len),
+        21 => wire__crate__api__simple__register_media_job_impl(ptr, rust_vec_len, data_len),
+        22 => wire__crate__api__simple__register_search_job_impl(ptr, rust_vec_len, data_len),
         _ => unreachable!(),
     }
 }
