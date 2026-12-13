@@ -22,6 +22,7 @@ void main() {
     'export preserves source attribution and separates URI from file path',
     () {
       final args = downloadExportArguments(job);
+      expect(args['provider'], 'artic');
       expect(args['caption'], contains('Required credit'));
       expect(args['caption'], contains('https://www.artic.edu/artworks/1'));
       expect(args['caption'], contains('Creator · CC0'));
@@ -29,6 +30,15 @@ void main() {
         () => downloadExportArguments({...job, 'path': 'content://media/1'}),
         throwsFormatException,
       );
+      for (final provider in ['../artic', 'nasa', 'con']) {
+        expect(
+          () => downloadExportArguments({
+            ...job,
+            'media': {...public, 'provider': provider},
+          }),
+          throwsFormatException,
+        );
+      }
       expect(
         () => downloadExportArguments({...job, 'status': 'Downloading'}),
         throwsFormatException,

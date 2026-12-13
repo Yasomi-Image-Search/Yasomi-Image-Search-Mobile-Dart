@@ -22,6 +22,7 @@ import 'preferences.dart';
 import 'filters.dart';
 import 'result_window.dart';
 import 'download_names.dart';
+import 'download_locations.dart';
 import 'library_snapshot.dart';
 import 'local_search.dart';
 import 'download_exports.dart';
@@ -463,7 +464,10 @@ class _YasomiAppState extends ConsumerState<YasomiApp> {
         DateTime.now(),
         id,
       );
-      directory = await downloadRoot();
+      directory = providerDownloadDirectory(
+        await downloadRoot(),
+        selected['provider'],
+      );
     } on FormatException catch (error) {
       return reject(error.message);
     } catch (_) {
@@ -522,7 +526,11 @@ class _YasomiAppState extends ConsumerState<YasomiApp> {
           Timer? poll;
           try {
             final directory =
-                job['directory'] as String? ?? await downloadRoot();
+                job['directory'] as String? ??
+                providerDownloadDirectory(
+                  await downloadRoot(),
+                  (job['media'] as Json)['provider'],
+                );
             if (job['status'] == 'Cancelling') {
               throw StateError('Download cancelled');
             }
@@ -1607,6 +1615,12 @@ class _HomeState extends ConsumerState<_Home> {
               label: '${widget.state.cardWidth} px',
               onChanged: (value) =>
                   widget.state.updatePreferences({'cardWidth': value.round()}),
+            ),
+          ),
+          const ListTile(
+            title: Text('Automatic provider folders'),
+            subtitle: Text(
+              'New downloads use a provider subfolder inside the download directory. Existing files stay at their recorded paths.',
             ),
           ),
           ListTile(

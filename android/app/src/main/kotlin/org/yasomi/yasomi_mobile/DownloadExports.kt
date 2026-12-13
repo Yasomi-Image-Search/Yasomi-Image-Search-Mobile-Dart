@@ -39,14 +39,16 @@ class DownloadExports(private val activity: FlutterActivity) {
                     val response = when (call.method) {
                         "inspectTestExport", "deleteTestExport" -> testExport(call)
                         else -> {
-                            val source = source(call)
+                            val provider = call.argument<String>("provider") ?: error("Missing provider")
+                            require(provider in setOf("openverse", "wikimedia", "artic", "met"))
+                            val source = source(call, provider)
                             val expected = call.argument<String>("sha256") ?: error("Missing download receipt")
                             require(expected.matches(Regex("[a-f0-9]{64}"))) { "Invalid download receipt" }
                             val mime = imageMime(source)
                             val caption = call.argument<String>("caption") ?: ""
                             require(caption.length <= 8192)
                             when (call.method) {
-                                "saveGallery" -> saveGallery(source, expected, mime, caption)
+                                "saveGallery" -> saveGallery(source, expected, mime, caption, provider)
                                 "prepareShare" -> {
                                     requireDebug()
                                     share(source, expected, mime, caption)
@@ -82,12 +84,14 @@ class DownloadExports(private val activity: FlutterActivity) {
         }
     }
 
-    private fun source(call: MethodCall): File {
+    private fun source(call: MethodCall, provider: String): File {
         val root = File(activity.applicationInfo.dataDir, "app_flutter/Yasomi").canonicalFile
         val path = call.argument<String>("path") ?: error("Missing download path")
         require(path.length <= 4096 && !path.startsWith("content:"))
         val file = File(path).canonicalFile
-        require(file.parentFile == root && file.isFile && file.length() in 1..MAX_BYTES)
+        val folder = File(root, provider).canonicalFile
+        require(folder.parentFile == root)
+        require((file.parentFile == root || file.parentFile == folder) && file.isFile && file.length() in 1..MAX_BYTES)
         return file
     }
 
@@ -123,14 +127,14 @@ class DownloadExports(private val activity: FlutterActivity) {
         return total
     }
 
-    private fun saveGallery(source: File, hash: String, mime: String, caption: String): Map<String, Any> {
+    private fun saveGallery(source: File, hash: String, mime: String, caption: String, provider: String): Map<String, Any> {
         if (Build.VERSION.SDK_INT < 29) return mapOf("status" to "share_required", "message" to "Gallery export requires Android10; use Share to choose a destination.")
         val extension = when (mime) { "image/png" -> "png"; "image/gif" -> "gif"; "image/webp" -> "webp"; else -> "jpg" }
         val values = ContentValues().apply {
             put(MediaStore.Images.Media.DISPLAY_NAME, "${source.nameWithoutExtension}.$extension")
             put(MediaStore.Images.Media.MIME_TYPE, mime)
             put(MediaStore.Images.Media.DESCRIPTION, caption)
-            put(MediaStore.Images.Media.RELATIVE_PATH, "${Environment.DIRECTORY_PICTURES}/Yasomi")
+            put(MediaStore.Images.Media.RELATIVE_PATH, "${Environment.DIRECTORY_PICTURES}/Yasomi/$provider")
             put(MediaStore.Images.Media.IS_PENDING, 1)
         }
         val uri = resolver.insert(MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY), values) ?: error("Gallery unavailable")
@@ -167,12 +171,14 @@ class DownloadExports(private val activity: FlutterActivity) {
         requireDebug()
         val uri = Uri.parse(call.argument<String>("uri") ?: error("Missing URI"))
         require(uri.scheme == "content")
+        var relativePath: String? = null
         if (uri.authority == authority) {
             require(call.method == "inspectTestExport")
         } else {
             require(uri.authority == MediaStore.AUTHORITY && Build.VERSION.SDK_INT >= 29)
-            resolver.query(uri, arrayOf(MediaStore.MediaColumns.OWNER_PACKAGE_NAME), null, null, null)!!.use {
+            resolver.query(uri, arrayOf(MediaStore.MediaColumns.OWNER_PACKAGE_NAME, MediaStore.MediaColumns.RELATIVE_PATH), null, null, null)!!.use {
                 require(it.moveToFirst() && it.getString(0) == activity.packageName)
+                relativePath = it.getString(1)
             }
         }
         if (call.method == "deleteTestExport") {
@@ -191,7 +197,7 @@ class DownloadExports(private val activity: FlutterActivity) {
                 digest.update(buffer, 0, size)
             }
         }
-        return mapOf("bytes" to count, "sha256" to digest.digest().joinToString("") { "%02x".format(it.toInt() and 0xff) })
+        return mapOf("bytes" to count, "sha256" to digest.digest().joinToString("") { "%02x".format(it.toInt() and 0xff) }) + (relativePath?.let { mapOf("relative_path" to it) } ?: emptyMap())
     }
 
     fun close() { worker.shutdown() }

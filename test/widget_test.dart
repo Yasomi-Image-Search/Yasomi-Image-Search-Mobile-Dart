@@ -8,6 +8,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:yasomi_mobile/src/app.dart';
 import 'package:yasomi_mobile/src/engine.dart';
+import 'package:yasomi_mobile/src/download_locations.dart';
 
 class FakeEngine extends Engine {
   @override
@@ -282,7 +283,9 @@ void main() {
         ),
         isTrue,
       );
-      expect(engine.roots.toSet(), {Directory.systemTemp.path});
+      expect(engine.roots.toSet(), {
+        providerDownloadDirectory(Directory.systemTemp.path, 'artic'),
+      });
       for (final pending in engine.jobs.values) {
         if (!pending.isCompleted) {
           pending.complete({

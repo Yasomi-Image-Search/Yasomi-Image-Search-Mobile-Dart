@@ -8,6 +8,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:yasomi_mobile/src/app.dart';
 import 'package:yasomi_mobile/src/engine.dart';
+import 'package:yasomi_mobile/src/download_locations.dart';
 
 import 'media_context_menu_test.dart' show rightClick;
 import 'widget_test.dart' show FakeEngine, PendingDownloadEngine;
@@ -158,7 +159,7 @@ void main() {
       expect(engine.jobs, hasLength(1));
       expect(
         (app.downloads as List).single['directory'],
-        Directory.systemTemp.path,
+        providerDownloadDirectory(Directory.systemTemp.path, 'artic'),
       );
       engine.jobs.values.single.complete({
         'path': '/fixture/accepted.png',
