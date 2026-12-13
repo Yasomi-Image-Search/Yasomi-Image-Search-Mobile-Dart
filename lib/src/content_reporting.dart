@@ -3,9 +3,8 @@ import 'package:url_launcher/url_launcher.dart';
 
 import 'engine.dart';
 
-Uri? reportingSource(String? value) => value != null && value.length <= 4096
-    ? publicHttps(value)
-    : null;
+Uri? reportingSource(String? value) =>
+    value != null && value.length <= 4096 ? publicHttps(value) : null;
 
 Future<void> reportContentAtSource(BuildContext context, String? value) async {
   final source = reportingSource(value);
@@ -19,15 +18,23 @@ Future<void> reportContentAtSource(BuildContext context, String? value) async {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text('Reports are handled by ${source.host}. Open the original page and use its reporting or contact options. You may need to sign in on that site. Yasomi does not submit a report.'),
+            Text(
+              'Reports are handled by ${source.host}. Open the original page and use its reporting or contact options. You may need to sign in on that site. Yasomi does not submit a report.',
+            ),
             const SizedBox(height: 12),
             SelectableText(source.toString()),
           ],
         ),
       ),
       actions: [
-        TextButton(onPressed: () => Navigator.pop(dialog, false), child: const Text('Cancel')),
-        FilledButton(onPressed: () => Navigator.pop(dialog, true), child: const Text('Open source to report')),
+        TextButton(
+          onPressed: () => Navigator.pop(dialog, false),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          onPressed: () => Navigator.pop(dialog, true),
+          child: const Text('Open source to report'),
+        ),
       ],
     ),
   );
@@ -38,6 +45,8 @@ Future<void> reportContentAtSource(BuildContext context, String? value) async {
     // The original platform remains responsible for receiving the report.
   }
   if (context.mounted) {
-    ScaffoldMessenger.maybeOf(context)?.showSnackBar(const SnackBar(content: Text('The original site could not be opened.')));
+    ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+      const SnackBar(content: Text('The original site could not be opened.')),
+    );
   }
 }

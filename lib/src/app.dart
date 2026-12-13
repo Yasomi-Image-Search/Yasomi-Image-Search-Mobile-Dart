@@ -3323,9 +3323,16 @@ class _MediaViewerState extends State<MediaViewer> {
                               label: const Text('Original source'),
                             ),
                             TextButton.icon(
-                              onPressed: reportingSource(item['source_url'] as String?) == null
+                              onPressed:
+                                  reportingSource(
+                                        item['source_url'] as String?,
+                                      ) ==
+                                      null
                                   ? null
-                                  : () => reportContentAtSource(context, item['source_url'] as String?),
+                                  : () => reportContentAtSource(
+                                      context,
+                                      item['source_url'] as String?,
+                                    ),
                               icon: const Icon(Icons.flag_outlined),
                               label: const Text('Report content'),
                             ),
