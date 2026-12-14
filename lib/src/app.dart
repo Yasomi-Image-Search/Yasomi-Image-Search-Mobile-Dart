@@ -1017,11 +1017,13 @@ class _YasomiAppState extends ConsumerState<YasomiApp> {
         thumbColor: WidgetStatePropertyAll(accent.withValues(alpha: 0.72)),
         trackColor: WidgetStatePropertyAll(accent.withValues(alpha: 0.08)),
       ),
-      pageTransitionsTheme: PageTransitionsTheme(builders: {
-        ...(const PageTransitionsTheme()).builders,
-        TargetPlatform.windows: const DiscoveryPageTransition(),
-        TargetPlatform.linux: const DiscoveryPageTransition(),
-      }),
+      pageTransitionsTheme: PageTransitionsTheme(
+        builders: {
+          ...(const PageTransitionsTheme()).builders,
+          TargetPlatform.windows: const DiscoveryPageTransition(),
+          TargetPlatform.linux: const DiscoveryPageTransition(),
+        },
+      ),
       cardTheme: CardThemeData(
         color: Color.alphaBlend(
           accent.withValues(alpha: performance ? 0 : surfaceTint / 1000),
@@ -1292,9 +1294,12 @@ class _HomeState extends ConsumerState<_Home> {
           ),
           SwitchListTile(
             title: const Text('Animate visible grid previews'),
-            subtitle: const Text('At most two visible previews; reduced motion and performance mode pause playback.'),
+            subtitle: const Text(
+              'At most two visible previews; reduced motion and performance mode pause playback.',
+            ),
             value: widget.state.animatePreviews,
-            onChanged: (v) => widget.state.updatePreferences({'animatePreviews': v}),
+            onChanged: (v) =>
+                widget.state.updatePreferences({'animatePreviews': v}),
           ),
           SwitchListTile(
             title: const Text('Light theme'),

@@ -43,73 +43,127 @@ class PendingMediaEngine extends Engine {
 }
 
 void main() {
-  testWidgets('grid GIF playback has two players and reduced motion releases both', (tester) async {
-    final bytes = File('test/fixtures/two-frame.gif').readAsBytesSync();
-    Widget show(bool reduced) => MaterialApp(home: MediaQuery(
-      data: MediaQueryData(size: const Size(800, 600), disableAnimations: reduced),
-      child: Row(children: List.generate(3, (i) => Expanded(child: SizedBox(height: 160,
-        child: BoundedMedia(key: ValueKey(i), bytes: bytes, size: 120, fit: BoxFit.contain,
-          animatePreview: true)))))));
-    await tester.pumpWidget(show(false));
-    for (var i = 0; i < 30 && find.byType(RawImage).evaluate().length < 3; i++) {
-      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
+  testWidgets(
+    'grid GIF playback has two players and reduced motion releases both',
+    (tester) async {
+      final bytes = File('test/fixtures/two-frame.gif').readAsBytesSync();
+      Widget show(bool reduced) => MaterialApp(
+        home: MediaQuery(
+          data: MediaQueryData(
+            size: const Size(800, 600),
+            disableAnimations: reduced,
+          ),
+          child: Row(
+            children: List.generate(
+              3,
+              (i) => Expanded(
+                child: SizedBox(
+                  height: 160,
+                  child: BoundedMedia(
+                    key: ValueKey(i),
+                    bytes: bytes,
+                    size: 120,
+                    fit: BoxFit.contain,
+                    animatePreview: true,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpWidget(show(false));
+      for (
+        var i = 0;
+        i < 30 && find.byType(RawImage).evaluate().length < 3;
+        i++
+      ) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 20)),
+        );
+        await tester.pump();
+      }
+      expect(find.byType(RawImage), findsNWidgets(3));
+      expect(previewPlaybackBudget.active, 2);
+      final first = tester.widget<RawImage>(find.byType(RawImage).first).image;
+      for (var i = 0; i < 12; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 20)),
+        );
+      }
+      expect(
+        tester.widget<RawImage>(find.byType(RawImage).first).image,
+        isNot(same(first)),
+      );
+      await tester.pumpWidget(show(true));
       await tester.pump();
-    }
-    expect(find.byType(RawImage), findsNWidgets(3));
-    expect(previewPlaybackBudget.active, 2);
-    final first = tester.widget<RawImage>(find.byType(RawImage).first).image;
-    for (var i = 0; i < 12; i++) {
-      await tester.pump(const Duration(milliseconds: 100));
-      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
-    }
-    expect(tester.widget<RawImage>(find.byType(RawImage).first).image, isNot(same(first)));
-    await tester.pumpWidget(show(true));
-    await tester.pump();
-    expect(previewPlaybackBudget.active, 0);
-    expect(find.byType(RawImage), findsNWidgets(3));
-    await tester.pumpWidget(const SizedBox());
-    await tester.pump(const Duration(seconds: 1));
-    expect(decodeBudget.active, 0);
-    expect(decodeBudget.waiting, 0);
-    expect(previewPlaybackBudget.active, 0);
-    expect(tester.takeException(), isNull);
-  });
-  testWidgets('memory pressure cancels a queued real preview and explicit reload decodes a frame', (tester) async {
-    final release = Completer<void>();
-    final active = [decodeBudget.run(() => release.future), decodeBudget.run(() => release.future)];
-    final bytes = File('test/fixtures/two-frame.gif').readAsBytesSync();
-    await tester.pumpWidget(MaterialApp(home: SizedBox(width: 240, height: 160,
-      child: BoundedMedia(bytes: bytes, size: 120, fit: BoxFit.contain, showPlaybackControls: true))));
-    await tester.pump();
-    expect(decodeBudget.active, 2);
-    expect(decodeBudget.waiting, 1);
-    tester.binding.handleMemoryPressure();
-    await tester.pump();
-    expect(decodeBudget.waiting, 0);
-    expect(find.text('Load preview'), findsOneWidget);
-    release.complete();
-    await Future.wait(active);
-    await tester.pump();
-    // Pressure suspension prevents capacity notifications from immediately reloading.
-    expect(find.byType(RawImage), findsNothing);
-    await tester.tap(find.text('Load preview'));
-    await tester.pump();
-    for (var i = 0; i < 30 && find.byType(RawImage).evaluate().isEmpty; i++) {
-      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
+      expect(previewPlaybackBudget.active, 0);
+      expect(find.byType(RawImage), findsNWidgets(3));
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump(const Duration(seconds: 1));
+      expect(decodeBudget.active, 0);
+      expect(decodeBudget.waiting, 0);
+      expect(previewPlaybackBudget.active, 0);
+      expect(tester.takeException(), isNull);
+    },
+  );
+  testWidgets(
+    'memory pressure cancels a queued real preview and explicit reload decodes a frame',
+    (tester) async {
+      final release = Completer<void>();
+      final active = [
+        decodeBudget.run(() => release.future),
+        decodeBudget.run(() => release.future),
+      ];
+      final bytes = File('test/fixtures/two-frame.gif').readAsBytesSync();
+      await tester.pumpWidget(
+        MaterialApp(
+          home: SizedBox(
+            width: 240,
+            height: 160,
+            child: BoundedMedia(
+              bytes: bytes,
+              size: 120,
+              fit: BoxFit.contain,
+              showPlaybackControls: true,
+            ),
+          ),
+        ),
+      );
       await tester.pump();
-    }
-    expect(tester.widget<RawImage>(find.byType(RawImage)).image, isNotNull);
-    expect(find.text('Play animation'), findsOneWidget);
-    tester.binding.handleMemoryPressure();
-    await tester.pump();
-    expect(find.text('Reload animation'), findsOneWidget);
-    expect(tester.widget<RawImage>(find.byType(RawImage)).image, isNotNull);
-    await tester.pumpWidget(const SizedBox());
-    await tester.pump(const Duration(seconds: 1));
-    expect(decodeBudget.active, 0);
-    expect(decodeBudget.waiting, 0);
-    expect(tester.takeException(), isNull);
-  });
+      expect(decodeBudget.active, 2);
+      expect(decodeBudget.waiting, 1);
+      tester.binding.handleMemoryPressure();
+      await tester.pump();
+      expect(decodeBudget.waiting, 0);
+      expect(find.text('Load preview'), findsOneWidget);
+      release.complete();
+      await Future.wait(active);
+      await tester.pump();
+      // Pressure suspension prevents capacity notifications from immediately reloading.
+      expect(find.byType(RawImage), findsNothing);
+      await tester.tap(find.text('Load preview'));
+      await tester.pump();
+      for (var i = 0; i < 30 && find.byType(RawImage).evaluate().isEmpty; i++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 20)),
+        );
+        await tester.pump();
+      }
+      expect(tester.widget<RawImage>(find.byType(RawImage)).image, isNotNull);
+      expect(find.text('Play animation'), findsOneWidget);
+      tester.binding.handleMemoryPressure();
+      await tester.pump();
+      expect(find.text('Reload animation'), findsOneWidget);
+      expect(tester.widget<RawImage>(find.byType(RawImage)).image, isNotNull);
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump(const Duration(seconds: 1));
+      expect(decodeBudget.active, 0);
+      expect(decodeBudget.waiting, 0);
+      expect(tester.takeException(), isNull);
+    },
+  );
   test(
     'backup whitelist keeps reported public provenance and removes secrets',
     () {

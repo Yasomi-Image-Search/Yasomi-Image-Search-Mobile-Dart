@@ -1,6 +1,7 @@
 import 'dart:async';
 
 class DecodeBusy implements Exception {}
+
 class DecodeCancelled implements Exception {}
 
 /// No waiting work is retained: mounted visible cards retry on capacity changes.
@@ -9,10 +10,16 @@ class PreviewPlaybackBudget {
   final _listeners = <void Function()>{};
   bool _scheduled = false;
   int get active => _owners.length;
-  bool acquire(Object owner) => _owners.contains(owner) ||
-      (_owners.length < 2 && _owners.add(owner));
-  void addListener(void Function() listener) { _listeners.add(listener); }
-  void removeListener(void Function() listener) { _listeners.remove(listener); }
+  bool acquire(Object owner) =>
+      _owners.contains(owner) || (_owners.length < 2 && _owners.add(owner));
+  void addListener(void Function() listener) {
+    _listeners.add(listener);
+  }
+
+  void removeListener(void Function() listener) {
+    _listeners.remove(listener);
+  }
+
   void release(Object owner) {
     if (!_owners.remove(owner) || _scheduled) return;
     _scheduled = true;
@@ -47,10 +54,18 @@ class DecodeBudget {
   bool _notificationScheduled = false;
   int get active => _active;
   int get waiting => _waiting.length;
-  void addCapacityListener(void Function() listener) { _listeners.add(listener); }
-  void removeCapacityListener(void Function() listener) { _listeners.remove(listener); }
+  void addCapacityListener(void Function() listener) {
+    _listeners.add(listener);
+  }
+
+  void removeCapacityListener(void Function() listener) {
+    _listeners.remove(listener);
+  }
+
   void cancelQueued() {
-    for (final request in List.of(_waiting)) { request.cancel(); }
+    for (final request in List.of(_waiting)) {
+      request.cancel();
+    }
   }
 
   void _notifyCapacity() {
@@ -59,14 +74,17 @@ class DecodeBudget {
     scheduleMicrotask(() {
       _notificationScheduled = false;
       for (final listener in List.of(_listeners)) {
-        if (_listeners.contains(listener)) { listener(); }
+        if (_listeners.contains(listener)) {
+          listener();
+        }
       }
     });
   }
 
   Future<T> run<T>(Future<T> Function() work, {DecodeRequest? request}) async {
     final ticket = request ?? DecodeRequest();
-    if (ticket._owner != null) throw StateError('A decode request cannot be reused');
+    if (ticket._owner != null)
+      throw StateError('A decode request cannot be reused');
     ticket._owner = this;
     if (ticket._cancelled) throw DecodeCancelled();
     if (_active < 2) {

@@ -24,8 +24,10 @@ final mediaProvider = FutureProvider.autoDispose
 int _mediaJobSequence = 0;
 final decodeBudget = DecodeBudget();
 final previewPlaybackBudget = PreviewPlaybackBudget();
-Future<T> _withDecodeSlot<T>(Future<T> Function() decode, {DecodeRequest? request}) =>
-    decodeBudget.run(decode, request: request);
+Future<T> _withDecodeSlot<T>(
+  Future<T> Function() decode, {
+  DecodeRequest? request,
+}) => decodeBudget.run(decode, request: request);
 
 /// A finite loading reveal avoids keeping offscreen animation tickers alive.
 class MediaSkeleton extends StatelessWidget {
@@ -35,17 +37,46 @@ class MediaSkeleton extends StatelessWidget {
     label: 'Loading image preview',
     child: TweenAnimationBuilder<double>(
       tween: Tween(begin: 0.35, end: 1),
-      duration: MediaQuery.disableAnimationsOf(context) ? Duration.zero : const Duration(milliseconds: 650),
-      builder: (context, value, _) => Center(child: FractionallySizedBox(widthFactor: 0.72,
-        child: FittedBox(fit: BoxFit.scaleDown, child: SizedBox(width: 160, height: 80,
-          child: Opacity(opacity: value, child: Column(mainAxisSize: MainAxisSize.min, children: [
-          Icon(Icons.image_outlined, size: 40, color: Theme.of(context).colorScheme.outlineVariant),
-          const SizedBox(height: 12),
-          for (final width in [1.0, 0.65]) Padding(padding: const EdgeInsets.only(bottom: 6),
-            child: FractionallySizedBox(widthFactor: width, child: Container(height: 8,
-              decoration: BoxDecoration(color: Theme.of(context).colorScheme.surfaceContainerHighest,
-                borderRadius: BorderRadius.circular(4))))),
-        ])))))),
+      duration: MediaQuery.disableAnimationsOf(context)
+          ? Duration.zero
+          : const Duration(milliseconds: 650),
+      builder: (context, value, _) => Center(
+        child: FittedBox(
+          fit: BoxFit.scaleDown,
+          child: SizedBox(width: 160, height: 80, child: FractionallySizedBox(
+          widthFactor: 0.72,
+          child: Opacity(
+            opacity: value,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(
+                  Icons.image_outlined,
+                  size: 40,
+                  color: Theme.of(context).colorScheme.outlineVariant,
+                ),
+                const SizedBox(height: 12),
+                for (final width in [1.0, 0.65])
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 6),
+                    child: FractionallySizedBox(
+                      widthFactor: width,
+                      child: Container(
+                        height: 8,
+                        decoration: BoxDecoration(
+                          color: Theme.of(context)
+                              .colorScheme
+                              .surfaceContainerHighest,
+                          borderRadius: BorderRadius.circular(4),
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ))),
+      ),
     ),
   );
 }
@@ -138,15 +169,26 @@ class _BoundedMediaState extends State<BoundedMedia>
   }
 
   void retryBusyPreview() {
-    if (mounted && busy && inViewport && foreground && !memoryPaused && decodeBudget.waiting < 8) {
+    if (mounted &&
+        busy &&
+        inViewport &&
+        foreground &&
+        !memoryPaused &&
+        decodeBudget.waiting < 8) {
       unawaited(load());
     }
   }
 
   void syncPreviewPlayback() {
     if (!mounted || !widget.animatePreview) return;
-    final next = visible && foreground && !memoryPaused && !limited &&
-        frames > 1 && codec != null && previewPlaybackBudget.acquire(this);
+    final next =
+        visible &&
+        foreground &&
+        !memoryPaused &&
+        !limited &&
+        frames > 1 &&
+        codec != null &&
+        previewPlaybackBudget.acquire(this);
     if (!next) previewPlaybackBudget.release(this);
     if (playing != next) {
       setState(() => playing = next);
@@ -161,7 +203,10 @@ class _BoundedMediaState extends State<BoundedMedia>
     if (old.animatePreview != widget.animatePreview) {
       previewPlaybackBudget.release(this);
       playing = false;
-      if (widget.animatePreview && memoryPaused) { unawaited(load()); return; }
+      if (widget.animatePreview && memoryPaused) {
+        unawaited(load());
+        return;
+      }
       syncPreviewPlayback();
       schedule();
     }
@@ -171,7 +216,9 @@ class _BoundedMediaState extends State<BoundedMedia>
   void didChangeDependencies() {
     super.didChangeDependencies();
     Scrollable.maybeOf(context);
-    for (final position in _scrollPositions) { position.removeListener(checkVisibilityLater); }
+    for (final position in _scrollPositions) {
+      position.removeListener(checkVisibilityLater);
+    }
     _scrollPositions.clear();
     _viewports.clear();
     context.visitAncestorElements((element) {
@@ -182,7 +229,9 @@ class _BoundedMediaState extends State<BoundedMedia>
       }
       return true;
     });
-    for (final position in _scrollPositions) { position.addListener(checkVisibilityLater); }
+    for (final position in _scrollPositions) {
+      position.addListener(checkVisibilityLater);
+    }
     checkVisibilityLater();
   }
 
@@ -191,7 +240,9 @@ class _BoundedMediaState extends State<BoundedMedia>
     _visibilityScheduled = true;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _visibilityScheduled = false;
-      if (mounted) { refreshVisibility(); }
+      if (mounted) {
+        refreshVisibility();
+      }
     });
     WidgetsBinding.instance.ensureVisualUpdate();
   }
@@ -200,30 +251,52 @@ class _BoundedMediaState extends State<BoundedMedia>
     final render = context.findRenderObject();
     var viewport = Offset.zero & MediaQuery.sizeOf(context);
     for (final scrollable in _viewports) {
-      final box = scrollable.mounted ? scrollable.context.findRenderObject() : null;
+      final box = scrollable.mounted
+          ? scrollable.context.findRenderObject()
+          : null;
       if (box is RenderBox && box.attached && box.hasSize) {
-        viewport = viewport.intersect(box.localToGlobal(Offset.zero) & box.size);
+        viewport = viewport.intersect(
+          box.localToGlobal(Offset.zero) & box.size,
+        );
       }
     }
-    final nextViewport = render is RenderBox && render.attached && render.hasSize &&
+    final nextViewport =
+        render is RenderBox &&
+        render.attached &&
+        render.hasSize &&
         (render.localToGlobal(Offset.zero) & render.size).overlaps(viewport) &&
         TickerMode.valuesOf(context).enabled;
-    final nextVisible = nextViewport && !MediaQuery.disableAnimationsOf(context);
+    final nextVisible =
+        nextViewport && !MediaQuery.disableAnimationsOf(context);
     final returning = !inViewport && nextViewport;
     final changed = inViewport != nextViewport || visible != nextVisible;
     inViewport = nextViewport;
     visible = nextVisible;
-    if (!inViewport) { decodeRequest?.cancel(); frameRequest?.cancel(); }
-    if (returning && memoryPaused && image == null) { memoryPaused = false; }
-    if (changed) { setState(() {}); syncPreviewPlayback(); schedule(); }
+    if (!inViewport) {
+      decodeRequest?.cancel();
+      frameRequest?.cancel();
+    }
+    if (returning && memoryPaused && image == null) {
+      memoryPaused = false;
+    }
+    if (changed) {
+      setState(() {});
+      syncPreviewPlayback();
+      schedule();
+    }
     retryBusyPreview();
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     foreground = state == AppLifecycleState.resumed;
-    if (foreground && memoryPaused && image == null) { memoryPaused = false; }
-    if (!foreground) { decodeRequest?.cancel(); frameRequest?.cancel(); }
+    if (foreground && memoryPaused && image == null) {
+      memoryPaused = false;
+    }
+    if (!foreground) {
+      decodeRequest?.cancel();
+      frameRequest?.cancel();
+    }
     checkVisibilityLater();
     syncPreviewPlayback();
     schedule();
@@ -233,16 +306,20 @@ class _BoundedMediaState extends State<BoundedMedia>
   void didHaveMemoryPressure() {
     generation++;
     final retained = inViewport && foreground ? image : null;
-    if (retained != null) { image = null; }
+    if (retained != null) {
+      image = null;
+    }
     release();
     decodeBudget.cancelQueued();
-    if (mounted) { setState(() {
-      image = retained;
-      playing = false;
-      memoryPaused = true;
-      busy = image == null;
-      failed = false;
-    }); }
+    if (mounted) {
+      setState(() {
+        image = retained;
+        playing = false;
+        memoryPaused = true;
+        busy = image == null;
+        failed = false;
+      });
+    }
   }
 
   void release() {
@@ -336,16 +413,24 @@ class _BoundedMediaState extends State<BoundedMedia>
           codec = own;
         }
         own = null;
-        setState(() { image = first.image; decodedFrames++; });
+        setState(() {
+          image = first.image;
+          decodedFrames++;
+        });
         syncPreviewPlayback();
-        schedule(Duration(milliseconds: first.duration.inMilliseconds.clamp(20, 10000)));
+        schedule(
+          Duration(
+            milliseconds: first.duration.inMilliseconds.clamp(20, 10000),
+          ),
+        );
       }, request: request);
     } catch (error) {
       own?.dispose();
-      if (mounted && id == generation) setState(() {
-        busy = error is DecodeBusy || error is DecodeCancelled;
-        failed = !busy;
-      });
+      if (mounted && id == generation)
+        setState(() {
+          busy = error is DecodeBusy || error is DecodeCancelled;
+          failed = !busy;
+        });
     } finally {
       descriptor?.dispose();
       buffer?.dispose();
@@ -387,7 +472,10 @@ class _BoundedMediaState extends State<BoundedMedia>
         return;
       }
       final previous = image;
-      setState(() { image = next.image; decodedFrames++; });
+      setState(() {
+        image = next.image;
+        decodedFrames++;
+      });
       previous?.dispose();
       delay = Duration(
         milliseconds: next.duration.inMilliseconds.clamp(20, 10000),
@@ -412,7 +500,9 @@ class _BoundedMediaState extends State<BoundedMedia>
     WidgetsBinding.instance.removeObserver(this);
     decodeBudget.removeCapacityListener(retryBusyPreview);
     previewPlaybackBudget.removeListener(syncPreviewPlayback);
-    for (final position in _scrollPositions) { position.removeListener(checkVisibilityLater); }
+    for (final position in _scrollPositions) {
+      position.removeListener(checkVisibilityLater);
+    }
     release();
     super.dispose();
   }
@@ -421,7 +511,9 @@ class _BoundedMediaState extends State<BoundedMedia>
   Widget build(BuildContext context) {
     checkVisibilityLater();
     if (busy) {
-      return Center(child: TextButton(onPressed: load, child: const Text('Load preview')));
+      return Center(
+        child: TextButton(onPressed: load, child: const Text('Load preview')),
+      );
     }
     if (failed) {
       return const Center(
@@ -437,11 +529,26 @@ class _BoundedMediaState extends State<BoundedMedia>
       alignment: Alignment.center,
       children: [
         RawImage(image: image, fit: widget.fit),
-        if (widget.animatePreview && memoryPaused && !widget.showPlaybackControls)
-          Positioned(bottom: 4, right: 4, child: IconButton.filledTonal(
-            tooltip: 'Reload preview after memory pressure', onPressed: load, icon: const Icon(Icons.refresh))),
+        if (widget.animatePreview &&
+            memoryPaused &&
+            !widget.showPlaybackControls)
+          Positioned(
+            bottom: 4,
+            right: 4,
+            child: IconButton.filledTonal(
+              tooltip: 'Reload preview after memory pressure',
+              onPressed: load,
+              icon: const Icon(Icons.refresh),
+            ),
+          ),
         if (widget.showPlaybackControls && memoryPaused)
-          Positioned(bottom: 12, child: FilledButton.tonal(onPressed: load, child: const Text('Reload animation'))),
+          Positioned(
+            bottom: 12,
+            child: FilledButton.tonal(
+              onPressed: load,
+              child: const Text('Reload animation'),
+            ),
+          ),
         if (widget.showPlaybackControls && frames > 1 && !memoryPaused)
           Positioned(
             bottom: 12,

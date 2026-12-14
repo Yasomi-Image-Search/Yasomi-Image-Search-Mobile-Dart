@@ -1,9 +1,10 @@
-name: Refresh reviewed native dependency lock
+name: Refresh reviewed native Engine source lock
 on:
   push:
     paths:
       - rust/Cargo.toml
       - .github/workflows/lock-refresh.yml
+      - tools/verify_engine_pin.py
   workflow_dispatch:
 permissions:
   contents: read
@@ -13,10 +14,8 @@ jobs:
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
       - run: rustup toolchain install 1.99.1 --profile minimal
-      - run: cargo +1.99.1 update --manifest-path rust/Cargo.toml --package serde --precise 1.0.230
-      - run: cargo +1.99.1 update --manifest-path rust/Cargo.toml --package serde_core --precise 1.0.230
-      - run: cargo +1.99.1 update --manifest-path rust/Cargo.toml --package serde_derive --precise 1.0.230
-      - run: python tools/verify_lock_refresh.py
+      - run: cargo +1.99.1 update --manifest-path rust/Cargo.toml --package yasomi-engine
+      - run: python tools/verify_engine_pin.py
       - run: cargo +1.99.1 metadata --locked --manifest-path rust/Cargo.toml --format-version 1 > native-metadata.json
       - if: always()
         run: git diff --binary -- rust/Cargo.lock > native-lock.patch
@@ -28,5 +27,5 @@ jobs:
           path: |
             rust/Cargo.lock
             native-lock.patch
-            serde-curation.json
+            engine-curation.json
           if-no-files-found: error
