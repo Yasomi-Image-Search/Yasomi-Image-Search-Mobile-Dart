@@ -25,6 +25,7 @@ import 'download_names.dart';
 import 'download_locations.dart';
 import 'library_snapshot.dart';
 import 'local_search.dart';
+import 'preference_writer.dart';
 import 'content_reporting.dart';
 import 'download_exports.dart';
 
@@ -142,6 +143,9 @@ class _YasomiAppState extends ConsumerState<YasomiApp> {
   int _preferenceGeneration = 0;
   Future<void> _preferenceTail = Future<void>.value();
   SharedPreferences? prefs;
+  PreferenceWriter? _storageWriter;
+  int _saveRevision = 0;
+  String? persistenceError;
   late Future<void> preferenceReady;
   String? storageError;
   @override
@@ -245,6 +249,7 @@ class _YasomiAppState extends ConsumerState<YasomiApp> {
       setState(() {
         restorePreferences(settings);
         prefs = loaded;
+        _storageWriter = PreferenceWriter(loaded);
         storageError = null;
         queryHistory
           ..clear()
@@ -290,59 +295,32 @@ class _YasomiAppState extends ConsumerState<YasomiApp> {
     }
   }
 
-  Future<void> save() async {
+  Future<bool> save() async {
+    final revision = ++_saveRevision;
     try {
-      librarySnapshot();
-      await prefs?.setBool('performance', performance);
-      await prefs?.setBool('safeOnly', safeOnly);
-      await prefs?.setBool('reducedMotion', reducedMotion);
-      await prefs?.setBool('lightTheme', lightTheme);
-      await prefs?.setInt('accent', accent.toARGB32());
-      await prefs?.setInt('cacheMiB', cacheMiB);
-      await prefs?.setInt('cacheTTL', cacheTTL);
-      await prefs?.setBool('privateSearch', privateSearch);
-      await prefs?.setInt('cardWidth', cardWidth);
-      await prefs?.setInt('downloadConcurrency', downloadConcurrency);
-      await prefs?.setInt('searchConcurrency', searchConcurrency);
-      await prefs?.setInt('searchTimeoutSeconds', searchTimeoutSeconds);
-      await prefs?.setInt('surfaceTint', surfaceTint);
-      await prefs?.setString('filenameTemplate', filenameTemplate);
-      await prefs?.setString(
-        'hybridPresets',
-        jsonEncode(
-          hybridPresets.map((name, ids) => MapEntry(name, ids.toList())),
-        ),
-      );
-      await prefs?.setStringList('queryHistory', queryHistory);
-      await prefs?.setString('collectionCovers', jsonEncode(collectionCovers));
-      await prefs?.setStringList('hidden', hidden.toList());
-      await prefs?.setStringList('providerOrder', providerOrder);
-      await prefs?.setStringList('blockedTags', blockedTags);
-      await prefs?.setString(
-        'collections',
-        jsonEncode(
-          collections.map((key, value) => MapEntry(key, value.toList())),
-        ),
-      );
-      await prefs?.setString('downloads', jsonEncode(downloads));
-      if (downloadDirectory != null) {
-        await prefs?.setString('downloadDirectory', downloadDirectory!);
-      } else {
-        await prefs?.remove('downloadDirectory');
+      final writer = _storageWriter;
+      if (writer == null) throw StateError('Local storage unavailable');
+      final snapshot = librarySnapshot();
+      final settings = validatedPreferences(snapshot['preferences'] as Json);
+      final saved = await writer.write({
+        for (final entry in settings.entries)
+          entry.key: entry.key == 'hybridPresets' ? jsonEncode(entry.value) : entry.value as Object?,
+        'queryHistory': List<String>.of(queryHistory),
+        'collectionCovers': jsonEncode(snapshot['collectionCovers']),
+        'collections': jsonEncode(snapshot['collections']),
+        'downloads': jsonEncode(downloads),
+        'downloadDirectory': downloadDirectory,
+        'favorites': (snapshot['favorites'] as List).map(jsonEncode).toList(),
+      });
+      if (mounted && revision == _saveRevision) {
+        setState(() => persistenceError = saved ? null : 'Local save failed. Changes in this session may not survive restart.');
       }
-      await prefs?.setStringList('pinned', pinned.toList());
-      await prefs?.setStringList(
-        'favoriteProviders',
-        favoriteProviders.toList(),
-      );
-      await prefs?.setStringList(
-        'favorites',
-        favorites.values.map(jsonEncode).toList(),
-      );
-    } catch (_) {
-      if (mounted) {
-        setState(() => storageError = 'Local preferences could not be saved.');
+      return saved;
+    } catch (error) {
+      if (mounted && revision == _saveRevision) {
+        setState(() => persistenceError = error is FormatException ? error.message : 'Local save failed. Changes in this session may not survive restart.');
       }
+      return false;
     }
   }
 
@@ -833,8 +811,7 @@ class _YasomiAppState extends ConsumerState<YasomiApp> {
         await native.configureCache(cacheMiB * 1024 * 1024, cacheTTL);
         rethrow;
       }
-      await save();
-      return true;
+      return await save();
     } catch (error) {
       if (mounted) {
         setState(
@@ -1000,7 +977,9 @@ class _YasomiAppState extends ConsumerState<YasomiApp> {
       }
       storageError = null;
     });
-    await save();
+    if (!await save()) {
+      throw StateError('Restored data is active in this session but could not be saved');
+    }
   }
 
   @override
@@ -1047,7 +1026,19 @@ class _YasomiAppState extends ConsumerState<YasomiApp> {
               reducedMotion ||
               MediaQuery.of(context).disableAnimations,
         ),
-        child: child!,
+        child: Column(children: [
+          if (persistenceError != null) Material(
+            color: Theme.of(context).colorScheme.errorContainer,
+            child: SafeArea(bottom: false, child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+              child: Row(children: [
+                Expanded(child: Text(persistenceError!)),
+                TextButton(onPressed: () => unawaited(save()), child: const Text('Retry save')),
+              ]),
+            )),
+          ),
+          Expanded(child: child!),
+        ]),
       ),
     ),
     home: prefs != null
