@@ -33,8 +33,10 @@ class PreferenceWriter {
     _running = false;
   }
 
-  Object? _copy(Object? value) => value is List ? List<String>.from(value) : value;
-  bool _same(Object? a, Object? b) => a is List && b is List ? listEquals(a, b) : a == b;
+  Object? _copy(Object? value) =>
+      value is List ? List<String>.from(value) : value;
+  bool _same(Object? a, Object? b) =>
+      a is List && b is List ? listEquals(a, b) : a == b;
   Future<bool> _set(String key, Object? value) => switch (value) {
     null => store.remove(key),
     bool value => store.setBool(key, value),
@@ -52,9 +54,13 @@ class PreferenceWriter {
         await store.reload();
         _cacheTrusted = true;
       }
-      for (final key in values.keys) { before[key] = _copy(store.get(key)); }
+      for (final key in values.keys) {
+        before[key] = _copy(store.get(key));
+      }
       for (final entry in values.entries) {
-        if (_same(before[entry.key], entry.value)) { continue; }
+        if (_same(before[entry.key], entry.value)) {
+          continue;
+        }
         touched.add(entry.key);
         if (!await _set(entry.key, entry.value)) {
           throw StateError('Local preference write failed');
@@ -65,12 +71,18 @@ class PreferenceWriter {
       _cacheTrusted = false;
       // Legacy SharedPreferences has no multi-key transaction; restore what we can.
       for (final key in touched.reversed) {
-        try { await _set(key, before[key]); } catch (_) { /* Reload actual storage below. */ }
+        try {
+          await _set(key, before[key]);
+        } catch (_) {
+          /* Reload actual storage below. */
+        }
       }
       try {
         await store.reload();
         _cacheTrusted = true;
-      } catch (_) { /* Refuse another write until a later reload succeeds. */ }
+      } catch (_) {
+        /* Refuse another write until a later reload succeeds. */
+      }
       return false;
     }
   }

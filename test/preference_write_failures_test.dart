@@ -29,7 +29,9 @@ class ControlledPreferences implements SharedPreferences {
   Object? copy(Object? value) =>
       value is List ? List<String>.from(value) : value;
   Future<bool> write(String key, Object? value) async {
-    if (key == 'cacheTTL') { ttlWrites++; }
+    if (key == 'cacheTTL') {
+      ttlWrites++;
+    }
     if (value == null) {
       cache.remove(key);
     } else {
@@ -118,7 +120,10 @@ void main() {
     final writer = PreferenceWriter(store);
     final first = writer.write({'privateSearch': false, 'cacheTTL': 0});
     await store.held.future;
-    final pending = [for (var i = 1; i <= 50; i++) writer.write({'privateSearch': true, 'cacheTTL': i})];
+    final pending = [
+      for (var i = 1; i <= 50; i++)
+        writer.write({'privateSearch': true, 'cacheTTL': i}),
+    ];
     store.release.complete();
     expect(await Future.wait([first, ...pending]), everyElement(isTrue));
     expect(store.disk['privateSearch'], true);

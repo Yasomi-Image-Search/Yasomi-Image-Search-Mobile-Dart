@@ -304,7 +304,9 @@ class _YasomiAppState extends ConsumerState<YasomiApp> {
       final settings = validatedPreferences(snapshot['preferences'] as Json);
       final saved = await writer.write({
         for (final entry in settings.entries)
-          entry.key: entry.key == 'hybridPresets' ? jsonEncode(entry.value) : entry.value as Object?,
+          entry.key: entry.key == 'hybridPresets'
+              ? jsonEncode(entry.value)
+              : entry.value as Object?,
         'queryHistory': List<String>.of(queryHistory),
         'collectionCovers': jsonEncode(snapshot['collectionCovers']),
         'collections': jsonEncode(snapshot['collections']),
@@ -313,12 +315,16 @@ class _YasomiAppState extends ConsumerState<YasomiApp> {
         'favorites': (snapshot['favorites'] as List).map(jsonEncode).toList(),
       });
       if (mounted && revision == _saveRevision) {
-        setState(() => persistenceError = saved ? null : 'Local save failed. Changes in this session may not survive restart.');
+        setState(
+          () => persistenceError = saved ? null : 'Local save failed. Changes in this session may not survive restart.',
+        );
       }
       return saved;
     } catch (error) {
       if (mounted && revision == _saveRevision) {
-        setState(() => persistenceError = error is FormatException ? error.message : 'Local save failed. Changes in this session may not survive restart.');
+        setState(
+          () => persistenceError = error is FormatException ? error.message : 'Local save failed. Changes in this session may not survive restart.',
+        );
       }
       return false;
     }
@@ -978,7 +984,9 @@ class _YasomiAppState extends ConsumerState<YasomiApp> {
       storageError = null;
     });
     if (!await save()) {
-      throw StateError('Restored data is active in this session but could not be saved');
+      throw StateError(
+        'Restored data is active in this session but could not be saved',
+      );
     }
   }
 
@@ -1026,19 +1034,33 @@ class _YasomiAppState extends ConsumerState<YasomiApp> {
               reducedMotion ||
               MediaQuery.of(context).disableAnimations,
         ),
-        child: Column(children: [
-          if (persistenceError != null) Material(
-            color: Theme.of(context).colorScheme.errorContainer,
-            child: SafeArea(bottom: false, child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-              child: Row(children: [
-                Expanded(child: Text(persistenceError!)),
-                TextButton(onPressed: () => unawaited(save()), child: const Text('Retry save')),
-              ]),
-            )),
-          ),
-          Expanded(child: child!),
-        ]),
+        child: Column(
+          children: [
+            if (persistenceError != null)
+              Material(
+                color: Theme.of(context).colorScheme.errorContainer,
+                child: SafeArea(
+                  bottom: false,
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 8,
+                    ),
+                    child: Row(
+                      children: [
+                        Expanded(child: Text(persistenceError!)),
+                        TextButton(
+                          onPressed: () => unawaited(save()),
+                          child: const Text('Retry save'),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            Expanded(child: child!),
+          ],
+        ),
       ),
     ),
     home: prefs != null
