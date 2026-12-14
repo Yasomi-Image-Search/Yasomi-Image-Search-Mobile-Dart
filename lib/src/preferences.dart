@@ -5,6 +5,7 @@ const defaultPreferences = <String, dynamic>{
   'performance': false,
   'safeOnly': true,
   'reducedMotion': false,
+  'animatePreviews': false,
   'lightTheme': false,
   'privateSearch': true,
   'accent': 0xFFA78BFA,
@@ -31,6 +32,7 @@ Json validatedPreferences(Json input) {
     'performance',
     'safeOnly',
     'reducedMotion',
+    'animatePreviews',
     'lightTheme',
     'privateSearch',
   ]) {

@@ -1,0 +1,32 @@
+# Preview lifecycle
+
+Encoded media retains the existing 12 MiB limit, 32 MP source decode guard,
+2048-pixel target edge, and animation limits of 120 frames, 4 MP source canvas,
+and 16 MP total source-frame pixels. Only one presented frame is held per card.
+Flutter codecs can cache internally; these limits are not a hard process-memory cap.
+
+Codec calls share two active slots and at most eight waiting requests. Disposed,
+backgrounded and offscreen cards cancel their waiting requests. Cancellation after
+a lease handoff also releases the lease without running stale work. Full queues
+show a retryable preview instead of retaining unbounded decode closures.
+
+Animated grid previews are an opt-in persisted, portable preference. At most two
+visible grid cards play concurrently; the viewer retains explicit Play/Pause.
+Visibility intersects all ancestor scrolling viewports, TickerMode, lifecycle and
+the OS/app reduced-motion choice. Provider downloads and private account policy
+are unchanged. Static codecs are disposed after their first scaled frame.
+
+The actual WidgetsBinding memory-pressure observer cancels queued codec work,
+disposes codecs and offscreen frames, pauses animation and keeps at most the
+current visible scaled frame. Reload is explicit after pressure; scrolling an
+unloaded card back into view can reload its static preview. No claim is made about
+Android trim signals until the hosted emulator has exercised them separately.
+
+Loading skeletons use a finite reveal, and desktop routes use a short fade/slide.
+Reduced motion removes both reveals. Desktop scrollbars use the app accent and
+rounded thumb; native Android/iOS route builders are retained.
+
+Tests exercise bounded admission, cancel-before-work after handoff, the actual
+memory-pressure observer, real GIF decoding/reload, two-player playback and
+reduced motion. Qualification uses hosted Actions; a pending run is not evidence
+of a passing release.

@@ -2,6 +2,11 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:yasomi_mobile/src/preferences.dart';
 
 void main() {
+  test('animated preview preference defaults to still and roundtrips only booleans', () {
+    expect(validatedPreferences({})['animatePreviews'], false);
+    expect(validatedPreferences({'animatePreviews': true})['animatePreviews'], true);
+    expect(validatedPreferences({'animatePreviews': 'true'})['animatePreviews'], false);
+  });
   test('download and provider preset preferences remain bounded and roundtrip safely', () {
     final saved = validatedPreferences({
       'downloadConcurrency': 999,

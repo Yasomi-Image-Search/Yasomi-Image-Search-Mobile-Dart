@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'engine.dart';
+import 'decode_budget.dart';
 
 /// A separate provider per URL avoids refetching when visible cards rebuild.
 /// Disposing offscreen cards releases the provider's byte buffer.
@@ -21,25 +22,31 @@ final mediaProvider = FutureProvider.autoDispose
     });
 
 int _mediaJobSequence = 0;
-int _activeDecodes = 0;
-final _decodeWaiters = <Completer<void>>[];
-Future<T> _withDecodeSlot<T>(Future<T> Function() decode) async {
-  if (_activeDecodes < 2) {
-    _activeDecodes++;
-  } else {
-    final waiter = Completer<void>();
-    _decodeWaiters.add(waiter);
-    await waiter.future;
-  }
-  try {
-    return await decode();
-  } finally {
-    if (_decodeWaiters.isEmpty) {
-      _activeDecodes--;
-    } else {
-      _decodeWaiters.removeAt(0).complete();
-    }
-  }
+final decodeBudget = DecodeBudget();
+final previewPlaybackBudget = PreviewPlaybackBudget();
+Future<T> _withDecodeSlot<T>(Future<T> Function() decode, {DecodeRequest? request}) =>
+    decodeBudget.run(decode, request: request);
+
+/// A finite loading reveal avoids keeping offscreen animation tickers alive.
+class MediaSkeleton extends StatelessWidget {
+  const MediaSkeleton({super.key});
+  @override
+  Widget build(BuildContext context) => Semantics(
+    label: 'Loading image preview',
+    child: TweenAnimationBuilder<double>(
+      tween: Tween(begin: 0.35, end: 1),
+      duration: MediaQuery.disableAnimationsOf(context) ? Duration.zero : const Duration(milliseconds: 650),
+      builder: (context, value, _) => Center(child: FractionallySizedBox(widthFactor: 0.72,
+        child: Opacity(opacity: value, child: Column(mainAxisSize: MainAxisSize.min, children: [
+          Icon(Icons.image_outlined, size: 40, color: Theme.of(context).colorScheme.outlineVariant),
+          const SizedBox(height: 12),
+          for (final width in [1.0, 0.65]) Padding(padding: const EdgeInsets.only(bottom: 6),
+            child: FractionallySizedBox(widthFactor: width, child: Container(height: 8,
+              decoration: BoxDecoration(color: Theme.of(context).colorScheme.surfaceContainerHighest,
+                borderRadius: BorderRadius.circular(4))))),
+        ])))),
+    ),
+  );
 }
 
 class NativeMediaImage extends ConsumerWidget {
@@ -50,23 +57,19 @@ class NativeMediaImage extends ConsumerWidget {
     required this.fit,
     required this.provider,
     this.showPlaybackControls = false,
+    this.animatePreview = false,
   });
   final String url;
   final int size;
   final BoxFit fit;
   final String provider;
   final bool showPlaybackControls;
+  final bool animatePreview;
   @override
   Widget build(BuildContext context, WidgetRef ref) => ref
       .watch(mediaProvider((provider, url)))
       .when(
-        loading: () => const Center(
-          child: SizedBox(
-            width: 24,
-            height: 24,
-            child: CircularProgressIndicator(strokeWidth: 2),
-          ),
-        ),
+        loading: () => const MediaSkeleton(),
         error: (e, st) => const Center(
           child: Tooltip(
             message: 'Image unavailable or rejected by media limits',
@@ -78,11 +81,12 @@ class NativeMediaImage extends ConsumerWidget {
           size: size,
           fit: fit,
           showPlaybackControls: showPlaybackControls,
+          animatePreview: animatePreview,
         ),
       );
 }
 
-/// Keeps one decoded frame. Grid cards stay still; only the visible viewer plays.
+/// Keeps one presented frame; optional grid animation has two visible players.
 class BoundedMedia extends StatefulWidget {
   const BoundedMedia({
     super.key,
@@ -90,11 +94,13 @@ class BoundedMedia extends StatefulWidget {
     required this.size,
     required this.fit,
     this.showPlaybackControls = false,
+    this.animatePreview = false,
   });
   final Uint8List bytes;
   final int size;
   final BoxFit fit;
   final bool showPlaybackControls;
+  final bool animatePreview;
   @override
   State<BoundedMedia> createState() => _BoundedMediaState();
 }
@@ -107,40 +113,144 @@ class _BoundedMediaState extends State<BoundedMedia>
   bool playing = false;
   bool failed = false;
   bool visible = true;
+  bool inViewport = true;
   bool foreground = true;
   bool limited = false;
   bool decoding = false;
+  bool busy = false;
+  DecodeRequest? decodeRequest;
+  DecodeRequest? frameRequest;
+  bool memoryPaused = false;
+  int decodedFrames = 0;
+  final _scrollPositions = <ScrollPosition>{};
+  final _viewports = <ScrollableState>{};
+  bool _visibilityScheduled = false;
   int frames = 1;
   int generation = 0;
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    decodeBudget.addCapacityListener(retryBusyPreview);
+    previewPlaybackBudget.addListener(syncPreviewPlayback);
     load();
+  }
+
+  void retryBusyPreview() {
+    if (mounted && busy && inViewport && foreground && !memoryPaused && decodeBudget.waiting < 8) {
+      unawaited(load());
+    }
+  }
+
+  void syncPreviewPlayback() {
+    if (!mounted || !widget.animatePreview) return;
+    final next = visible && foreground && !memoryPaused && !limited &&
+        frames > 1 && codec != null && previewPlaybackBudget.acquire(this);
+    if (!next) previewPlaybackBudget.release(this);
+    if (playing != next) {
+      setState(() => playing = next);
+      schedule();
+    }
   }
 
   @override
   void didUpdateWidget(covariant BoundedMedia old) {
     super.didUpdateWidget(old);
     if (!identical(old.bytes, widget.bytes) || old.size != widget.size) load();
+    if (old.animatePreview != widget.animatePreview) {
+      previewPlaybackBudget.release(this);
+      playing = false;
+      if (widget.animatePreview && memoryPaused) { unawaited(load()); return; }
+      syncPreviewPlayback();
+      schedule();
+    }
   }
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    visible =
-        TickerMode.valuesOf(context).enabled &&
-        !MediaQuery.disableAnimationsOf(context);
-    schedule();
+    Scrollable.maybeOf(context);
+    for (final position in _scrollPositions) { position.removeListener(checkVisibilityLater); }
+    _scrollPositions.clear();
+    _viewports.clear();
+    context.visitAncestorElements((element) {
+      if (element is StatefulElement && element.state is ScrollableState) {
+        final scrollable = element.state as ScrollableState;
+        _scrollPositions.add(scrollable.position);
+        _viewports.add(scrollable);
+      }
+      return true;
+    });
+    for (final position in _scrollPositions) { position.addListener(checkVisibilityLater); }
+    checkVisibilityLater();
+  }
+
+  void checkVisibilityLater() {
+    if (!mounted || _visibilityScheduled) return;
+    _visibilityScheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _visibilityScheduled = false;
+      if (mounted) { refreshVisibility(); }
+    });
+    WidgetsBinding.instance.ensureVisualUpdate();
+  }
+
+  void refreshVisibility() {
+    final render = context.findRenderObject();
+    var viewport = Offset.zero & MediaQuery.sizeOf(context);
+    for (final scrollable in _viewports) {
+      final box = scrollable.mounted ? scrollable.context.findRenderObject() : null;
+      if (box is RenderBox && box.attached && box.hasSize) {
+        viewport = viewport.intersect(box.localToGlobal(Offset.zero) & box.size);
+      }
+    }
+    final nextViewport = render is RenderBox && render.attached && render.hasSize &&
+        (render.localToGlobal(Offset.zero) & render.size).overlaps(viewport) &&
+        TickerMode.valuesOf(context).enabled;
+    final nextVisible = nextViewport && !MediaQuery.disableAnimationsOf(context);
+    final returning = !inViewport && nextViewport;
+    final changed = inViewport != nextViewport || visible != nextVisible;
+    inViewport = nextViewport;
+    visible = nextVisible;
+    if (!inViewport) { decodeRequest?.cancel(); frameRequest?.cancel(); }
+    if (returning && memoryPaused && image == null) { memoryPaused = false; }
+    if (changed) { setState(() {}); syncPreviewPlayback(); schedule(); }
+    retryBusyPreview();
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     foreground = state == AppLifecycleState.resumed;
+    if (foreground && memoryPaused && image == null) { memoryPaused = false; }
+    if (!foreground) { decodeRequest?.cancel(); frameRequest?.cancel(); }
+    checkVisibilityLater();
+    syncPreviewPlayback();
     schedule();
   }
 
+  @override
+  void didHaveMemoryPressure() {
+    generation++;
+    final retained = inViewport && foreground ? image : null;
+    if (retained != null) { image = null; }
+    release();
+    decodeBudget.cancelQueued();
+    if (mounted) { setState(() {
+      image = retained;
+      playing = false;
+      memoryPaused = true;
+      busy = image == null;
+      failed = false;
+    }); }
+  }
+
   void release() {
+    previewPlaybackBudget.release(this);
+    decoding = false;
+    decodeRequest?.cancel();
+    frameRequest?.cancel();
+    decodeRequest = null;
+    frameRequest = null;
     timer?.cancel();
     timer = null;
     codec?.dispose();
@@ -154,6 +264,8 @@ class _BoundedMediaState extends State<BoundedMedia>
     release();
     playing = false;
     failed = false;
+    busy = false;
+    memoryPaused = false;
     frames = 1;
     limited = false;
     ui.ImmutableBuffer? buffer;
@@ -163,10 +275,21 @@ class _BoundedMediaState extends State<BoundedMedia>
       if (widget.bytes.isEmpty || widget.bytes.length > 12 * 1024 * 1024) {
         throw StateError('Media exceeds byte budget');
       }
+      await WidgetsBinding.instance.endOfFrame;
+      if (!mounted || id != generation) return;
+      refreshVisibility();
+      if (!inViewport || !foreground) {
+        setState(() => busy = true);
+        return;
+      }
+      final request = DecodeRequest();
+      decodeRequest = request;
       await _withDecodeSlot(() async {
         if (!mounted || id != generation) return;
         buffer = await ui.ImmutableBuffer.fromUint8List(widget.bytes);
+        if (!mounted || id != generation) return;
         descriptor = await ui.ImageDescriptor.encoded(buffer!);
+        if (!mounted || id != generation) return;
         if (descriptor!.width <= 0 ||
             descriptor!.height <= 0 ||
             descriptor!.width * descriptor!.height > 32 * 1024 * 1024) {
@@ -205,13 +328,23 @@ class _BoundedMediaState extends State<BoundedMedia>
           own!.dispose();
           return;
         }
-        codec = own;
+        if (frames == 1) {
+          own!.dispose();
+          codec = null;
+        } else {
+          codec = own;
+        }
         own = null;
-        setState(() => image = first.image);
-      });
-    } catch (_) {
+        setState(() { image = first.image; decodedFrames++; });
+        syncPreviewPlayback();
+        schedule(Duration(milliseconds: first.duration.inMilliseconds.clamp(20, 10000)));
+      }, request: request);
+    } catch (error) {
       own?.dispose();
-      if (mounted && id == generation) setState(() => failed = true);
+      if (mounted && id == generation) setState(() {
+        busy = error is DecodeBusy || error is DecodeCancelled;
+        failed = !busy;
+      });
     } finally {
       descriptor?.dispose();
       buffer?.dispose();
@@ -227,8 +360,9 @@ class _BoundedMediaState extends State<BoundedMedia>
         !foreground ||
         limited ||
         frames < 2 ||
-        !widget.showPlaybackControls ||
+        !(widget.showPlaybackControls || widget.animatePreview) ||
         codec == null) {
+      if (!playing || !visible || !foreground) frameRequest?.cancel();
       return;
     }
     timer = Timer(delay, nextFrame);
@@ -241,25 +375,33 @@ class _BoundedMediaState extends State<BoundedMedia>
     decoding = true;
     Duration delay = const Duration(milliseconds: 40);
     try {
+      final request = DecodeRequest();
+      frameRequest = request;
       final next = await _withDecodeSlot(() async {
         if (!mounted || id != generation) throw StateError('Stale decoder');
         return own.getNextFrame();
-      });
-      if (!mounted || id != generation) {
+      }, request: request);
+      if (!mounted || id != generation || !playing || !visible || !foreground) {
         next.image.dispose();
         return;
       }
       final previous = image;
-      setState(() => image = next.image);
+      setState(() { image = next.image; decodedFrames++; });
       previous?.dispose();
       delay = Duration(
         milliseconds: next.duration.inMilliseconds.clamp(20, 10000),
       );
-    } catch (_) {
-      if (mounted && id == generation) setState(() => playing = false);
+    } catch (error) {
+      if (error is DecodeBusy) {
+        delay = const Duration(milliseconds: 250);
+      } else if (error is! DecodeCancelled && mounted && id == generation) {
+        setState(() => playing = false);
+      }
     } finally {
-      decoding = false;
-      if (mounted && id == generation) schedule(delay);
+      if (id == generation) {
+        decoding = false;
+        if (mounted) schedule(delay);
+      }
     }
   }
 
@@ -267,12 +409,19 @@ class _BoundedMediaState extends State<BoundedMedia>
   void dispose() {
     generation++;
     WidgetsBinding.instance.removeObserver(this);
+    decodeBudget.removeCapacityListener(retryBusyPreview);
+    previewPlaybackBudget.removeListener(syncPreviewPlayback);
+    for (final position in _scrollPositions) { position.removeListener(checkVisibilityLater); }
     release();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
+    checkVisibilityLater();
+    if (busy) {
+      return Center(child: TextButton(onPressed: load, child: const Text('Load preview')));
+    }
     if (failed) {
       return const Center(
         child: Tooltip(
@@ -281,13 +430,18 @@ class _BoundedMediaState extends State<BoundedMedia>
         ),
       );
     }
-    if (image == null) return const Center(child: CircularProgressIndicator());
+    if (image == null) return const MediaSkeleton();
     return Stack(
       fit: StackFit.passthrough,
       alignment: Alignment.center,
       children: [
         RawImage(image: image, fit: widget.fit),
-        if (widget.showPlaybackControls && frames > 1)
+        if (widget.animatePreview && memoryPaused && !widget.showPlaybackControls)
+          Positioned(bottom: 4, right: 4, child: IconButton.filledTonal(
+            tooltip: 'Reload preview after memory pressure', onPressed: load, icon: const Icon(Icons.refresh))),
+        if (widget.showPlaybackControls && memoryPaused)
+          Positioned(bottom: 12, child: FilledButton.tonal(onPressed: load, child: const Text('Reload animation'))),
+        if (widget.showPlaybackControls && frames > 1 && !memoryPaused)
           Positioned(
             bottom: 12,
             child: limited

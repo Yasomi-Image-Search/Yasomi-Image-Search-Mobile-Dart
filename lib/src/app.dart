@@ -27,6 +27,7 @@ import 'library_snapshot.dart';
 import 'local_search.dart';
 import 'preference_writer.dart';
 import 'content_reporting.dart';
+import 'ui_motion.dart';
 import 'download_exports.dart';
 
 part 'benchmark.dart';
@@ -113,6 +114,7 @@ class _YasomiAppState extends ConsumerState<YasomiApp> {
   bool performance = false;
   bool safeOnly = true;
   bool reducedMotion = false;
+  bool animatePreviews = false;
   bool lightTheme = false;
   Color accent = const Color(0xFFA78BFA);
   int cacheMiB = 32;
@@ -680,6 +682,7 @@ class _YasomiAppState extends ConsumerState<YasomiApp> {
     'performance': performance,
     'safeOnly': safeOnly,
     'reducedMotion': reducedMotion,
+    'animatePreviews': animatePreviews,
     'lightTheme': lightTheme,
     'privateSearch': privateSearch,
     'accent': accent.toARGB32(),
@@ -706,6 +709,7 @@ class _YasomiAppState extends ConsumerState<YasomiApp> {
     performance = p['performance'] as bool;
     safeOnly = p['safeOnly'] as bool;
     reducedMotion = p['reducedMotion'] as bool;
+    animatePreviews = p['animatePreviews'] as bool;
     lightTheme = p['lightTheme'] as bool;
     privateSearch = p['privateSearch'] as bool;
     accent = Color(p['accent'] as int);
@@ -1007,6 +1011,17 @@ class _YasomiAppState extends ConsumerState<YasomiApp> {
       appBarTheme: AppBarTheme(
         backgroundColor: lightTheme ? const Color(0xFFF5F2FA) : Colors.black,
       ),
+      scrollbarTheme: ScrollbarThemeData(
+        thickness: const WidgetStatePropertyAll(7),
+        radius: const Radius.circular(8),
+        thumbColor: WidgetStatePropertyAll(accent.withValues(alpha: 0.72)),
+        trackColor: WidgetStatePropertyAll(accent.withValues(alpha: 0.08)),
+      ),
+      pageTransitionsTheme: PageTransitionsTheme(builders: {
+        ...(const PageTransitionsTheme()).builders,
+        TargetPlatform.windows: const DiscoveryPageTransition(),
+        TargetPlatform.linux: const DiscoveryPageTransition(),
+      }),
       cardTheme: CardThemeData(
         color: Color.alphaBlend(
           accent.withValues(alpha: performance ? 0 : surfaceTint / 1000),
@@ -1274,6 +1289,12 @@ class _HomeState extends ConsumerState<_Home> {
             onChanged: (v) {
               widget.state.updatePreferences({'reducedMotion': v});
             },
+          ),
+          SwitchListTile(
+            title: const Text('Animate visible grid previews'),
+            subtitle: const Text('At most two visible previews; reduced motion and performance mode pause playback.'),
+            value: widget.state.animatePreviews,
+            onChanged: (v) => widget.state.updatePreferences({'animatePreviews': v}),
           ),
           SwitchListTile(
             title: const Text('Light theme'),
@@ -2678,6 +2699,7 @@ class _SearchPageState extends ConsumerState<_SearchPage> {
                         : MediaGrid(
                             items: rendered,
                             cardWidth: widget.state.cardWidth,
+                            animatePreviews: widget.state.animatePreviews,
                             presentation: presentation,
                             filtersActive: filters.isNotEmpty,
                             favorite: (item) {
@@ -2731,6 +2753,7 @@ class MediaGrid extends StatelessWidget {
     this.downloadError,
     this.presentation = 'masonry',
     this.cardWidth = 260,
+    this.animatePreviews = false,
     this.filtersActive = false,
   });
   final List<Json> items;
@@ -2744,6 +2767,7 @@ class MediaGrid extends StatelessWidget {
   final String? Function()? downloadError;
   final String presentation;
   final int cardWidth;
+  final bool animatePreviews;
   final bool filtersActive;
   void _openItem(BuildContext context, Json item) {
     unawaited(
@@ -2917,6 +2941,7 @@ class MediaGrid extends StatelessWidget {
       Widget grid(List<Json> rows) => MediaGrid(
         items: rows,
         cardWidth: cardWidth,
+        animatePreviews: animatePreviews,
         favorite: favorite,
         saved: saved,
         isSaved: isSaved,
@@ -3037,6 +3062,7 @@ class MediaGrid extends StatelessWidget {
                                       url: preview.toString(),
                                       size: 520,
                                       fit: BoxFit.cover,
+                                      animatePreview: animatePreviews,
                                     ),
                             ),
                           ),
@@ -3619,6 +3645,7 @@ class _LibraryItemsPageState extends State<_LibraryItemsPage> {
           child: MediaGrid(
             items: items,
             cardWidth: widget.state.cardWidth,
+            animatePreviews: widget.state.animatePreviews,
             saved: widget.state.favorites.keys.toSet(),
             isSaved: widget.state.isFavorite,
             favoriteError: () => widget.state.storageError,
