@@ -37,14 +37,15 @@ class MediaSkeleton extends StatelessWidget {
       tween: Tween(begin: 0.35, end: 1),
       duration: MediaQuery.disableAnimationsOf(context) ? Duration.zero : const Duration(milliseconds: 650),
       builder: (context, value, _) => Center(child: FractionallySizedBox(widthFactor: 0.72,
-        child: Opacity(opacity: value, child: Column(mainAxisSize: MainAxisSize.min, children: [
+        child: FittedBox(fit: BoxFit.scaleDown, child: SizedBox(width: 160, height: 80,
+          child: Opacity(opacity: value, child: Column(mainAxisSize: MainAxisSize.min, children: [
           Icon(Icons.image_outlined, size: 40, color: Theme.of(context).colorScheme.outlineVariant),
           const SizedBox(height: 12),
           for (final width in [1.0, 0.65]) Padding(padding: const EdgeInsets.only(bottom: 6),
             child: FractionallySizedBox(widthFactor: width, child: Container(height: 8,
               decoration: BoxDecoration(color: Theme.of(context).colorScheme.surfaceContainerHighest,
                 borderRadius: BorderRadius.circular(4))))),
-        ])))),
+        ])))))),
     ),
   );
 }
