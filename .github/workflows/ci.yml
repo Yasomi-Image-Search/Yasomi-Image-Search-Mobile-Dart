@@ -51,13 +51,13 @@ jobs:
         with:
           name: format-patch-Android
           path: client/docs/format.patch
-      - name: Require clean hosted formatting before native work
-        working-directory: client
-        run: git diff --exit-code -- lib test integration_test test_driver
       - working-directory: client
         run: flutter analyze
       - working-directory: client
         run: flutter test
+      - name: Require clean hosted formatting before native work
+        working-directory: client
+        run: git diff --exit-code -- lib test integration_test test_driver
       - name: Native dependency audit
         working-directory: client/rust
         run: |
