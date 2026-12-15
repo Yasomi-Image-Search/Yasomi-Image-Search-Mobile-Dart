@@ -252,7 +252,11 @@ class _YasomiAppState extends ConsumerState<YasomiApp> {
       if (!mounted) return;
       setState(() {
         restorePreferences(settings);
-        lastProvider = rememberedProvider(rememberProvider, privateSearch, loaded.getString('lastProvider'));
+        lastProvider = rememberedProvider(
+          rememberProvider,
+          privateSearch,
+          loaded.getString('lastProvider'),
+        );
         prefs = loaded;
         _storageWriter = PreferenceWriter(loaded);
         storageError = null;
@@ -313,7 +317,11 @@ class _YasomiAppState extends ConsumerState<YasomiApp> {
               ? jsonEncode(entry.value)
               : entry.value as Object?,
         'queryHistory': List<String>.of(queryHistory),
-        'lastProvider': rememberedProvider(rememberProvider, privateSearch, lastProvider),
+        'lastProvider': rememberedProvider(
+          rememberProvider,
+          privateSearch,
+          lastProvider,
+        ),
         'collectionCovers': jsonEncode(snapshot['collectionCovers']),
         'collections': jsonEncode(snapshot['collections']),
         'downloads': jsonEncode(downloads),
@@ -716,7 +724,11 @@ class _YasomiAppState extends ConsumerState<YasomiApp> {
     reducedMotion = p['reducedMotion'] as bool;
     animatePreviews = p['animatePreviews'] as bool;
     rememberProvider = p['rememberProvider'] as bool;
-    lastProvider = rememberedProvider(rememberProvider, privateSearch, lastProvider);
+    lastProvider = rememberedProvider(
+      rememberProvider,
+      privateSearch,
+      lastProvider,
+    );
     lightTheme = p['lightTheme'] as bool;
     privateSearch = p['privateSearch'] as bool;
     accent = Color(p['accent'] as int);
@@ -1206,10 +1218,23 @@ class _HomeState extends ConsumerState<_Home> {
   }
 
   void open(List<Json> providers, String title) {
-    if (providers.length == 1) widget.state.recordProvider(providers.single['id']);
-    unawaited(Navigator.push<void>(context, MaterialPageRoute<void>(
-      builder: (_) => _SearchPage(providers: providers, title: title, state: widget.state))));
+    if (providers.length == 1) {
+      widget.state.recordProvider(providers.single['id']);
+    }
+    unawaited(
+      Navigator.push<void>(
+        context,
+        MaterialPageRoute<void>(
+          builder: (_) => _SearchPage(
+            providers: providers,
+            title: title,
+            state: widget.state,
+          ),
+        ),
+      ),
+    );
   }
+
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(
@@ -1636,9 +1661,12 @@ class _HomeState extends ConsumerState<_Home> {
           ),
           SwitchListTile(
             title: const Text('Remember last provider'),
-            subtitle: const Text('Offer a Home resume button when private search is off. Queries are never submitted automatically.'),
+            subtitle: const Text(
+              'Offer a Home resume button when private search is off. Queries are never submitted automatically.',
+            ),
             value: widget.state.rememberProvider,
-            onChanged: (value) => widget.state.updatePreferences({'rememberProvider': value}),
+            onChanged: (value) =>
+                widget.state.updatePreferences({'rememberProvider': value}),
           ),
           ListTile(
             title: const Text('Search local history'),
@@ -1918,7 +1946,9 @@ class _HomeState extends ConsumerState<_Home> {
                       );
                       return (ai < 0 ? 999 : ai).compareTo(bi < 0 ? 999 : bi);
                     });
-                final recent = sorted.where((p) => p['id'] == widget.state.lastProvider).firstOrNull;
+                final recent = sorted
+                    .where((p) => p['id'] == widget.state.lastProvider)
+                    .firstOrNull;
                 return CustomScrollView(
                   slivers: [
                     SliverPadding(
@@ -1940,12 +1970,17 @@ class _HomeState extends ConsumerState<_Home> {
                           ),
                           const SizedBox(height: 24),
                           if (recent != null)
-                            Card(child: ListTile(
-                              leading: const Icon(Icons.history),
-                              title: Text('Resume ${recent['name']}'),
-                              subtitle: const Text('Open this provider; no query is submitted.'),
-                              onTap: () => open([recent], recent['name'] as String),
-                            )),
+                            Card(
+                              child: ListTile(
+                                leading: const Icon(Icons.history),
+                                title: Text('Resume ${recent['name']}'),
+                                subtitle: const Text(
+                                  'Open this provider; no query is submitted.',
+                                ),
+                                onTap: () =>
+                                    open([recent], recent['name'] as String),
+                              ),
+                            ),
                           Card(
                             child: ListTile(
                               contentPadding: const EdgeInsets.all(20),

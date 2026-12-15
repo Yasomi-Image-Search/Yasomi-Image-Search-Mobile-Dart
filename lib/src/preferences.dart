@@ -115,5 +115,9 @@ Json validatedPreferences(Json input) {
 }
 
 String? rememberedProvider(bool enabled, bool privateSearch, Object? id) =>
-    enabled && !privateSearch && id is String && RegExp(r'^[a-z0-9_-]{1,64}$').hasMatch(id)
-        ? id : null;
+    enabled &&
+        !privateSearch &&
+        id is String &&
+        RegExp(r'^[a-z0-9_-]{1,64}$').hasMatch(id)
+    ? id
+    : null;
