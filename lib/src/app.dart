@@ -724,13 +724,13 @@ class _YasomiAppState extends ConsumerState<YasomiApp> {
     reducedMotion = p['reducedMotion'] as bool;
     animatePreviews = p['animatePreviews'] as bool;
     rememberProvider = p['rememberProvider'] as bool;
+    privateSearch = p['privateSearch'] as bool;
     lastProvider = rememberedProvider(
       rememberProvider,
       privateSearch,
       lastProvider,
     );
     lightTheme = p['lightTheme'] as bool;
-    privateSearch = p['privateSearch'] as bool;
     accent = Color(p['accent'] as int);
     cacheMiB = p['cacheMiB'] as int;
     cacheTTL = p['cacheTTL'] as int;
