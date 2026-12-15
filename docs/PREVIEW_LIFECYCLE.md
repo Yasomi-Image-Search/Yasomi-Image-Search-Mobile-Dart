@@ -14,7 +14,9 @@ Animated grid previews are an opt-in persisted, portable preference. At most two
 visible grid cards play concurrently; the viewer retains explicit Play/Pause.
 Visibility intersects all ancestor scrolling viewports, TickerMode, lifecycle and
 the OS/app reduced-motion choice. Provider downloads and private account policy
-are unchanged. Static codecs are disposed after their first scaled frame.
+are unchanged. Static and over-budget animation codecs are disposed after their
+first scaled frame. Scrolling an animated grid card out of its actual viewport
+disposes its codec and keeps its current scaled frame; returning reloads playback.
 
 The actual WidgetsBinding memory-pressure observer cancels queued codec work,
 disposes codecs and offscreen frames, pauses animation and keeps at most the

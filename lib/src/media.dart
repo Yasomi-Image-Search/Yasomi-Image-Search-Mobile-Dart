@@ -158,6 +158,7 @@ class _BoundedMediaState extends State<BoundedMedia>
   DecodeRequest? decodeRequest;
   DecodeRequest? frameRequest;
   bool memoryPaused = false;
+  bool visibilitySuspended = false;
   int decodedFrames = 0;
   final _scrollPositions = <ScrollPosition>{};
   final _viewports = <ScrollableState>{};
@@ -280,6 +281,14 @@ class _BoundedMediaState extends State<BoundedMedia>
     if (!inViewport) {
       decodeRequest?.cancel();
       frameRequest?.cancel();
+      if (widget.animatePreview && codec != null) {
+        generation++;
+        final retained = image;
+        image = null;
+        release();
+        image = retained;
+        visibilitySuspended = true;
+      }
     }
     if (returning && memoryPaused && image == null) {
       memoryPaused = false;
@@ -288,6 +297,10 @@ class _BoundedMediaState extends State<BoundedMedia>
       setState(() {});
       syncPreviewPlayback();
       schedule();
+    }
+    if (returning && visibilitySuspended && !memoryPaused) {
+      unawaited(load());
+      return;
     }
     retryBusyPreview();
   }
@@ -349,6 +362,7 @@ class _BoundedMediaState extends State<BoundedMedia>
     failed = false;
     busy = false;
     memoryPaused = false;
+    visibilitySuspended = false;
     frames = 1;
     limited = false;
     ui.ImmutableBuffer? buffer;
@@ -411,7 +425,7 @@ class _BoundedMediaState extends State<BoundedMedia>
           own!.dispose();
           return;
         }
-        if (frames == 1) {
+        if (frames == 1 || limited) {
           own!.dispose();
           codec = null;
         } else {
