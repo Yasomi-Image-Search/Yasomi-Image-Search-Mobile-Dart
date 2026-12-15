@@ -8,6 +8,23 @@ import 'package:yasomi_mobile/src/preferences.dart';
 import 'provider_preferences_test.dart' show CacheEngine, mount;
 
 void main() {
+  testWidgets(
+    'invalid legacy recent-provider values cannot block the saved library',
+    (tester) async {
+      for (final value in [123, '../private']) {
+        SharedPreferences.setMockInitialValues({
+          'rememberProvider': true,
+          'privateSearch': false,
+          'lastProvider': value,
+        });
+        final dynamic state = await mount(tester, CacheEngine());
+        expect(state.prefs, isNotNull);
+        expect(state.lastProvider, null);
+        expect(find.text('Find your next inspiration.'), findsOneWidget);
+        await tester.pumpWidget(const SizedBox());
+      }
+    },
+  );
   test(
     'provider remembrance rejects invalid identities and private sessions',
     () {

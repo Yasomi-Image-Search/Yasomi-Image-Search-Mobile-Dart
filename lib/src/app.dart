@@ -255,7 +255,7 @@ class _YasomiAppState extends ConsumerState<YasomiApp> {
         lastProvider = rememberedProvider(
           rememberProvider,
           privateSearch,
-          loaded.getString('lastProvider'),
+          loaded.get('lastProvider'),
         );
         prefs = loaded;
         _storageWriter = PreferenceWriter(loaded);

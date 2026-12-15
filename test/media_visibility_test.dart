@@ -91,6 +91,13 @@ void main() {
       expect(third.codec, null);
       await tester.pumpWidget(const SizedBox());
       await tester.pump(const Duration(seconds: 1));
+      // Pumping fake time alone does not deliver native codec callbacks.
+      for (var i = 0; i < 40 && decodeBudget.active > 0; i++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 20)),
+        );
+        await tester.pump();
+      }
       controller.dispose();
       expect(decodeBudget.active, 0);
       expect(decodeBudget.waiting, 0);
