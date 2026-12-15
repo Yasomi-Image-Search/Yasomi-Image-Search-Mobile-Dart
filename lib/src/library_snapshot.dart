@@ -136,6 +136,7 @@ Json publicLibrarySnapshot(Json input) {
     'searchTimeoutSeconds',
     'surfaceTint',
     'animatePreviews',
+    'rememberProvider',
   ]) {
     if (snapshot['preferences'][name] == defaultPreferences[name]) {
       (snapshot['preferences'] as Json).remove(name);

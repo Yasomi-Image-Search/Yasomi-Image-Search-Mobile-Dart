@@ -6,6 +6,7 @@ const defaultPreferences = <String, dynamic>{
   'safeOnly': true,
   'reducedMotion': false,
   'animatePreviews': false,
+  'rememberProvider': false,
   'lightTheme': false,
   'privateSearch': true,
   'accent': 0xFFA78BFA,
@@ -33,6 +34,7 @@ Json validatedPreferences(Json input) {
     'safeOnly',
     'reducedMotion',
     'animatePreviews',
+    'rememberProvider',
     'lightTheme',
     'privateSearch',
   ]) {
@@ -111,3 +113,7 @@ Json validatedPreferences(Json input) {
   }
   return result;
 }
+
+String? rememberedProvider(bool enabled, bool privateSearch, Object? id) =>
+    enabled && !privateSearch && id is String && RegExp(r'^[a-z0-9_-]{1,64}$').hasMatch(id)
+        ? id : null;
