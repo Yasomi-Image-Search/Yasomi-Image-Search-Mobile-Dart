@@ -43,39 +43,44 @@ class MediaSkeleton extends StatelessWidget {
       builder: (context, value, _) => Center(
         child: FittedBox(
           fit: BoxFit.scaleDown,
-          child: SizedBox(width: 160, height: 80, child: FractionallySizedBox(
-          widthFactor: 0.72,
-          child: Opacity(
-            opacity: value,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(
-                  Icons.image_outlined,
-                  size: 40,
-                  color: Theme.of(context).colorScheme.outlineVariant,
-                ),
-                const SizedBox(height: 12),
-                for (final width in [1.0, 0.65])
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: 6),
-                    child: FractionallySizedBox(
-                      widthFactor: width,
-                      child: Container(
-                        height: 8,
-                        decoration: BoxDecoration(
-                          color: Theme.of(context)
-                              .colorScheme
-                              .surfaceContainerHighest,
-                          borderRadius: BorderRadius.circular(4),
+          child: SizedBox(
+            width: 160,
+            height: 80,
+            child: FractionallySizedBox(
+              widthFactor: 0.72,
+              child: Opacity(
+                opacity: value,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      Icons.image_outlined,
+                      size: 40,
+                      color: Theme.of(context).colorScheme.outlineVariant,
+                    ),
+                    const SizedBox(height: 12),
+                    for (final width in [1.0, 0.65])
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 6),
+                        child: FractionallySizedBox(
+                          widthFactor: width,
+                          child: Container(
+                            height: 8,
+                            decoration: BoxDecoration(
+                              color: Theme.of(context)
+                                  .colorScheme
+                                  .surfaceContainerHighest,
+                              borderRadius: BorderRadius.circular(4),
+                            ),
+                          ),
                         ),
                       ),
-                    ),
-                  ),
-              ],
+                  ],
+                ),
+              ),
             ),
           ),
-        ))),
+        ),
       ),
     ),
   );
@@ -426,11 +431,12 @@ class _BoundedMediaState extends State<BoundedMedia>
       }, request: request);
     } catch (error) {
       own?.dispose();
-      if (mounted && id == generation)
+      if (mounted && id == generation) {
         setState(() {
           busy = error is DecodeBusy || error is DecodeCancelled;
           failed = !busy;
         });
+      }
     } finally {
       descriptor?.dispose();
       buffer?.dispose();

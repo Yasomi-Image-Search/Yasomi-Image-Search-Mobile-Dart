@@ -83,8 +83,9 @@ class DecodeBudget {
 
   Future<T> run<T>(Future<T> Function() work, {DecodeRequest? request}) async {
     final ticket = request ?? DecodeRequest();
-    if (ticket._owner != null)
+    if (ticket._owner != null) {
       throw StateError('A decode request cannot be reused');
+    }
     ticket._owner = this;
     if (ticket._cancelled) throw DecodeCancelled();
     if (_active < 2) {
