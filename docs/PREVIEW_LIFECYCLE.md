@@ -23,6 +23,13 @@ disposes codecs and offscreen frames, pauses animation and keeps at most the
 current visible scaled frame. Reload is explicit after pressure; scrolling an
 unloaded card back into view can reload its static preview. No claim is made about
 Android trim signals until the hosted emulator has exercised them separately.
+The Android producer now includes a separate prebuilt debug fixture target: the
+host waits for its decoded/playing frame, sends `am send-trim-memory` with
+`RUNNING_CRITICAL` to the owned API-35 emulator app, then requires an actual
+WidgetsBinding pressure callback, released codec, retained visible frame and
+successful explicit reload. Its fresh JSON is bound to the exact source SHA.
+This simulates an OS trim callback; it does not claim physical-device memory
+pressure or a hard Android process cap. The target is pending hosted validation.
 
 Loading skeletons use a finite reveal, and desktop routes use a short fade/slide.
 Reduced motion removes both reveals. Desktop scrollbars use the app accent and

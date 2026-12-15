@@ -1,6 +1,7 @@
 """Validate fresh hosted Android evidence before accepting or uploading it."""
 import argparse
 import json
+import os
 from pathlib import Path
 import struct
 import zlib
@@ -58,6 +59,15 @@ def verify_workflow(path, require_success=True):
 def verify(path, kind):
     if kind == "png":
         verify_png(Path(path))
+    elif kind == "trim":
+        result = json.loads(Path(path).read_text())
+        required = ["success", "fixture_only", "debug_harness", "codec_released",
+                    "retained_visible_frame", "resumed_decoded_frame"]
+        if (result.get("schema_version") != 1 or any(result.get(key) is not True for key in required)
+                or result.get("source_sha") != os.environ["GITHUB_SHA"]
+                or result.get("observed_memory_pressure_callbacks", 0) < 1
+                or result.get("signal") != "adb am send-trim-memory RUNNING_CRITICAL"):
+            raise ValueError("Android OS trim/resume evidence is incomplete or stale")
     else:
         verify_workflow(Path(path), require_success=False)
 
@@ -69,8 +79,8 @@ def main():
     args = parser.parse_args()
     if args.single:
         kind, path = args.single
-        if kind not in {"png", "json"}:
-            parser.error("Expected png or json")
+        if kind not in {"png", "json", "trim"}:
+            parser.error("Expected png, json or trim")
         verify(path, kind)
         return
     for name in ["home", "collections"]:

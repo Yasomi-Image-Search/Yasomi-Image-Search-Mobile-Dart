@@ -103,7 +103,9 @@ jobs:
           cp build/app/outputs/flutter-apk/app-debug.apk build/ci-targets/exports.apk
           flutter build apk --debug --target-platform android-x64 --target integration_test/live_performance_test.dart --dart-define=YASOMI_LIVE_TESTS=true
           cp build/app/outputs/flutter-apk/app-debug.apk build/ci-targets/live.apk
-          sha256sum build/ci-targets/native.apk build/ci-targets/live.apk build/ci-targets/exports.apk > docs/prebuilt-integration-apks.sha256
+          flutter build apk --debug --target-platform android-x64 --target integration_test/memory_pressure_test.dart --dart-define=YASOMI_TEST_SOURCE_SHA=$GITHUB_SHA
+          cp build/app/outputs/flutter-apk/app-debug.apk build/ci-targets/trim.apk
+          sha256sum build/ci-targets/native.apk build/ci-targets/live.apk build/ci-targets/exports.apk build/ci-targets/trim.apk > docs/prebuilt-integration-apks.sha256
           (cd android && ./gradlew --stop)
           free -m
       - name: Emulator integration test
@@ -123,9 +125,10 @@ jobs:
           collector=""
           logcat=""
           monitor=""
+          trimmer=""
           cleanup() {
             status=$?
-            for owned_pid in "$collector" "$logcat" "$monitor"; do
+            for owned_pid in "$collector" "$logcat" "$monitor" "$trimmer"; do
               if [[ "$owned_pid" =~ ^[1-9][0-9]*$ ]]; then kill "$owned_pid" 2>/dev/null || true; fi
             done
             free -m >> docs/host-resource.log || true
@@ -151,6 +154,18 @@ jobs:
           logcat=$!
           flutter drive --no-dds --driver=test_driver/integration_test.dart --target=integration_test/simple_test.dart --use-application-binary=build/ci-targets/native.apk -d emulator-5554 --verbose --dart-define=YASOMI_SECURE_STORAGE_TEST=true --dart-define=YASOMI_CAPTURE_SCREENSHOTS=true 2>&1 | tee docs/native-integration.log
           flutter drive --no-dds --driver=test_driver/integration_test.dart --target=integration_test/android_exports_test.dart --use-application-binary=build/ci-targets/exports.apk -d emulator-5554 --verbose 2>&1 | tee docs/android-export-integration.log
+          (trap - EXIT; for attempt in $(seq 1 120); do
+            if grep -Fq 'YASOMI_TRIM_READY_v1' docs/android-logcat.log; then
+              adb -s emulator-5554 shell am send-trim-memory org.yasomi.yasomi_mobile RUNNING_CRITICAL > docs/android-trim-command.log 2>&1
+              exit $?
+            fi
+            sleep 1
+          done; echo 'Android trim target never became ready' >&2; exit 1) &
+          trimmer=$!
+          flutter drive --no-dds --driver=test_driver/integration_test.dart --target=integration_test/memory_pressure_test.dart --use-application-binary=build/ci-targets/trim.apk -d emulator-5554 --verbose 2>&1 | tee docs/android-trim-integration.log
+          wait "$trimmer"
+          trimmer=""
+          python tools/verify_android_evidence.py --single trim docs/android-memory-trim.json
           if [ "$GITHUB_REF_NAME" != main ] || [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then
             flutter drive --no-dds --driver=test_driver/integration_test.dart --target=integration_test/live_performance_test.dart --use-application-binary=build/ci-targets/live.apk -d emulator-5554 --verbose --dart-define=YASOMI_LIVE_TESTS=true 2>&1 | tee docs/live-integration.log
           fi
@@ -174,6 +189,9 @@ jobs:
             client/docs/prebuilt-integration-apks.sha256
             client/docs/live-integration.log
             client/docs/android-export-integration.log
+            client/docs/android-trim-integration.log
+            client/docs/android-trim-command.log
+            client/docs/android-memory-trim.json
             client/docs/format.patch
       - working-directory: client
         run: git diff --exit-code -- lib test integration_test test_driver
