@@ -17,6 +17,10 @@ the OS/app reduced-motion choice. Provider downloads and private account policy
 are unchanged. Static and over-budget animation codecs are disposed after their
 first scaled frame. Scrolling an animated grid card out of its actual viewport
 disposes its codec and keeps its current scaled frame; returning reloads playback.
+If a frame call is in flight, codec disposal waits for that call's completion;
+its stale frame is rejected and its decode slot is released. Hosted real scrolling
+exposed that disposing first could strand both slots and prevent returning cards
+from decoding. Retirement retains at most the two active calls, not a new queue.
 
 The actual WidgetsBinding memory-pressure observer cancels queued codec work,
 disposes codecs and offscreen frames, pauses animation and keeps at most the

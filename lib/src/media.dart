@@ -146,6 +146,8 @@ class _BoundedMediaState extends State<BoundedMedia>
     with WidgetsBindingObserver {
   ui.Codec? codec;
   ui.Image? image;
+  final _decodingCodecs = <ui.Codec>{};
+  final _retiredCodecs = <ui.Codec>{};
   Timer? timer;
   bool playing = false;
   bool failed = false;
@@ -349,8 +351,16 @@ class _BoundedMediaState extends State<BoundedMedia>
     frameRequest = null;
     timer?.cancel();
     timer = null;
-    codec?.dispose();
+    final oldCodec = codec;
     codec = null;
+    if (oldCodec != null) {
+      // Disposing during getNextFrame can prevent its callback and strand a slot.
+      if (_decodingCodecs.contains(oldCodec)) {
+        _retiredCodecs.add(oldCodec);
+      } else {
+        oldCodec.dispose();
+      }
+    }
     image?.dispose();
     image = null;
   }
@@ -485,7 +495,15 @@ class _BoundedMediaState extends State<BoundedMedia>
       frameRequest = request;
       final next = await _withDecodeSlot(() async {
         if (!mounted || id != generation) throw StateError('Stale decoder');
-        return own.getNextFrame();
+        _decodingCodecs.add(own);
+        try {
+          return await own.getNextFrame();
+        } finally {
+          _decodingCodecs.remove(own);
+          if (_retiredCodecs.remove(own)) {
+            own.dispose();
+          }
+        }
       }, request: request);
       if (!mounted || id != generation || !playing || !visible || !foreground) {
         next.image.dispose();

@@ -49,9 +49,17 @@ void main() {
           );
           await tester.pump(const Duration(milliseconds: 40));
         }
-        final states = List<dynamic>.generate(4, (i) => tester.state(find.byKey(ValueKey('preview-$i'))));
-        expect(ready(), true, reason: 'slots=${decodeBudget.active}/${decodeBudget.waiting}, players=${previewPlaybackBudget.active}; '
-          '${states.map((s) => 'visible=${s.inViewport}, busy=${s.busy}, failed=${s.failed}, codec=${s.codec != null}, playing=${s.playing}').join('; ')}');
+        final states = List<dynamic>.generate(
+          4,
+          (i) => tester.state(find.byKey(ValueKey('preview-$i'))),
+        );
+        expect(
+          ready(),
+          true,
+          reason:
+              'slots=${decodeBudget.active}/${decodeBudget.waiting}, players=${previewPlaybackBudget.active}; '
+              '${states.map((s) => 'visible=${s.inViewport}, busy=${s.busy}, failed=${s.failed}, codec=${s.codec != null}, playing=${s.playing}').join('; ')}',
+        );
       }
 
       await waitFor(
