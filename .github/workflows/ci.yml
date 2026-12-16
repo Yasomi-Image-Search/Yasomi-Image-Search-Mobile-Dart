@@ -10,7 +10,7 @@ jobs:
     uses: Yasomi-Image-Search/.github/.github/workflows/secret-scan.yml@e0891e02d50bc1dbdd488406a68cd2749e928a5b
   android:
     needs: secrets
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     env:
       RUSTUP_TOOLCHAIN: 1.99.1
       CARGO_BUILD_JOBS: 2
