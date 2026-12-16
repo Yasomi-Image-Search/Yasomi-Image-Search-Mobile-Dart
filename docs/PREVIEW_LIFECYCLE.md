@@ -43,3 +43,12 @@ Tests exercise bounded admission, cancel-before-work after handoff, the actual
 memory-pressure observer, real GIF decoding/reload, two-player playback and
 reduced motion. Qualification uses hosted Actions; a pending run is not evidence
 of a passing release.
+
+Search offers **Match similar previews**, off by default. As you browse, the
+client can sample up to 96 displayed static thumbnails from public sources with
+recognized reusable licenses. It reads only a small pixel grid from each
+already decoded frame and processes it in memory. The shared Engine checks
+the provider and license again and groups the fingerprints. Identical and
+similar thumbnails are labeled as visually similar sources. Every source keeps
+its own license, credit and original link. Turning matching off or starting
+another search clears the samples.

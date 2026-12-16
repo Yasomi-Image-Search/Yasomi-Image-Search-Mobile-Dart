@@ -2217,11 +2217,10 @@ class _SearchPageState extends ConsumerState<_SearchPage> {
     if (!mounted || !visualMatching || epoch != visualEpoch) return;
     final key = '${item['provider']}:${item['id']}';
     if (previewSamples.length >= 96 || previewSamples.containsKey(key)) return;
-    previewSamples[key] = (item['preview_url'] as String, {
-      'width': sample.$1,
-      'height': sample.$2,
-      'rgba': sample.$3,
-    });
+    previewSamples[key] = (
+      item['preview_url'] as String,
+      {'width': sample.$1, 'height': sample.$2, 'rgba': sample.$3},
+    );
     previewPresentationTimer ??= Timer(const Duration(milliseconds: 160), () {
       previewPresentationTimer = null;
       if (mounted && visualMatching && epoch == visualEpoch) {
@@ -2229,6 +2228,7 @@ class _SearchPageState extends ConsumerState<_SearchPage> {
       }
     });
   }
+
   int fetchedRecords = 0;
   int releasedRecords = 0;
   final Map<String, String> errors = {};
@@ -3192,14 +3192,21 @@ class MediaGrid extends StatelessWidget {
                                       Icons.image_not_supported_outlined,
                                     )
                                   : NativeMediaImage(
-                                      key: ValueKey((item['provider'], item['id'], preview)),
+                                      key: ValueKey((
+                                        item['provider'],
+                                        item['id'],
+                                        preview,
+                                      )),
                                       provider: item['provider'] as String,
                                       url: preview.toString(),
                                       size: 520,
                                       fit: BoxFit.cover,
                                       animatePreview: animatePreviews,
-                                      onPreviewSample: previewSampling != null && maySampleResultPreview(item)
-                                          ? (sample) => previewSampling!(item, sample)
+                                      onPreviewSample:
+                                          previewSampling != null &&
+                                              maySampleResultPreview(item)
+                                          ? (sample) =>
+                                                previewSampling!(item, sample)
                                           : null,
                                     ),
                             ),

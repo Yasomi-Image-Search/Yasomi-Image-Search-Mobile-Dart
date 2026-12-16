@@ -487,8 +487,13 @@ class _BoundedMediaState extends State<BoundedMedia>
 
   Future<void> samplePreview() async {
     final callback = widget.onPreviewSample;
-    if (callback == null || sampleRequest != null || frames != 1 ||
-        image == null || !inViewport || !foreground || memoryPaused) {
+    if (callback == null ||
+        sampleRequest != null ||
+        frames != 1 ||
+        image == null ||
+        !inViewport ||
+        !foreground ||
+        memoryPaused) {
       return;
     }
     final id = generation;
@@ -497,19 +502,26 @@ class _BoundedMediaState extends State<BoundedMedia>
     try {
       final sample = await decodeBudget.run<PreviewSample?>(() async {
         final current = image;
-        if (!mounted || id != generation || current == null ||
-            current.width > 520 || current.height > 520) {
+        if (!mounted ||
+            id != generation ||
+            current == null ||
+            current.width > 520 ||
+            current.height > 520) {
           return null;
         }
         final frame = current.clone();
         try {
-          final bytes = await frame.toByteData(format: ui.ImageByteFormat.rawStraightRgba);
+          final bytes = await frame.toByteData(
+            format: ui.ImageByteFormat.rawStraightRgba,
+          );
           if (bytes == null) return null;
           final pixels = Uint8List(288);
           for (var y = 0; y < 8; y++) {
             for (var x = 0; x < 9; x++) {
-              final offset = (((2 * y + 1) * frame.height ~/ 16) * frame.width +
-                  (2 * x + 1) * frame.width ~/ 18) * 4;
+              final offset =
+                  (((2 * y + 1) * frame.height ~/ 16) * frame.width +
+                      (2 * x + 1) * frame.width ~/ 18) *
+                  4;
               final target = (y * 9 + x) * 4;
               for (var channel = 0; channel < 4; channel++) {
                 pixels[target + channel] = bytes.getUint8(offset + channel);
@@ -521,8 +533,12 @@ class _BoundedMediaState extends State<BoundedMedia>
           frame.dispose();
         }
       }, request: request);
-      if (mounted && id == generation && inViewport && foreground &&
-          widget.onPreviewSample != null && sample != null) {
+      if (mounted &&
+          id == generation &&
+          inViewport &&
+          foreground &&
+          widget.onPreviewSample != null &&
+          sample != null) {
         callback(sample);
       }
     } catch (_) {

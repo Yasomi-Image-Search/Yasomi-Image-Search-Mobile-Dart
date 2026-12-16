@@ -147,15 +147,34 @@ const maxNativeDownloadMediaBytes = 128 * 1024;
 
 /// Match only previews from the Engine's reusable-license provider allowlist.
 bool maySampleResultPreview(Json result) {
-  if (!const {'openverse', 'wikimedia', 'artic', 'met'}.contains(result['provider']) ||
+  if (!const {
+        'openverse',
+        'wikimedia',
+        'artic',
+        'met',
+      }.contains(result['provider']) ||
       result['media_type'] != 'image' ||
       result['preview_url'] == result['original_url']) {
     return false;
   }
   final license = (result['license'] as String?)?.trim().toLowerCase();
-  return const {'cc0', 'cc0-1.0', 'pd', 'pdm', 'public domain', 'by', 'by-sa',
-    'by-nc', 'by-nc-sa', 'by-nd', 'by-nc-nd'}.contains(license) ||
-    (license != null && RegExp(r'^(cc by(?:-sa|-nc|-nc-sa|-nd|-nc-nd)?|gfdl) (1\.[0-3]|2\.[015]|3\.0|4\.0)$').hasMatch(license));
+  return const {
+        'cc0',
+        'cc0-1.0',
+        'pd',
+        'pdm',
+        'public domain',
+        'by',
+        'by-sa',
+        'by-nc',
+        'by-nc-sa',
+        'by-nd',
+        'by-nc-nd',
+      }.contains(license) ||
+      (license != null &&
+          RegExp(
+            r'^(cc by(?:-sa|-nc|-nc-sa|-nd|-nc-nd)?|gfdl) (1\.[0-3]|2\.[015]|3\.0|4\.0)$',
+          ).hasMatch(license));
 }
 
 /// The selected file's provenance travels to Rust; UI/library groups stay local.
@@ -368,7 +387,7 @@ class NativeEngine implements Engine {
         'ordering': ordering,
         'provider_order': providerOrder,
         'filters': filters,
-        if (previewSamples != null) 'preview_samples': previewSamples,
+        'preview_samples': ?previewSamples,
       }),
     ),
   ) as List).cast<Json>();
