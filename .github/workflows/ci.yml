@@ -65,7 +65,10 @@ jobs:
           cargo audit
       - name: Native visual matching fixtures
         working-directory: client
-        run: cargo test --locked --manifest-path rust/Cargo.toml preview_matching_tests
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libdbus-1-dev pkg-config
+          cargo test --locked --manifest-path rust/Cargo.toml preview_matching_tests
       - if: github.ref_name != 'fix/android-download-phase-probe' && github.ref_name != 'fix/android-atomic-publication-validation'
         working-directory: client
         run: |
