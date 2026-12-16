@@ -234,7 +234,7 @@ mod preview_matching_tests {
             ("artic", "three", [184, 20, 20, 255], "cc0"),
             ("met", "different", [20, 20, 180, 255], "cc0"),
             ("met", "restricted", [180, 20, 20, 255], "all rights reserved"),
-            ("pinterest", "excluded", [180, 20, 20, 255], "cc0"),
+            ("nasa", "excluded", [180, 20, 20, 255], "cc0"),
         ] {
             let mut media = yasomi_engine::Media::empty(
                 provider, id.into(), id.into(), format!("https://example.org/{id}"),
