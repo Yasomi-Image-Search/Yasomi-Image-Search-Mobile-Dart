@@ -43,6 +43,46 @@ class PendingMediaEngine extends Engine {
 }
 
 void main() {
+  testWidgets('sampling uses a decoded static preview and sends only a tiny pixel grid', (
+    tester,
+  ) async {
+    final bytes = File('assets/yasomi-mark.png').readAsBytesSync();
+    PreviewSample? sample;
+    Widget show(ValueChanged<PreviewSample>? onSample) => MaterialApp(
+      home: Center(
+        child: SizedBox(
+          width: 240,
+          height: 160,
+          child: BoundedMedia(
+            bytes: bytes,
+            size: 120,
+            fit: BoxFit.contain,
+            onPreviewSample: onSample,
+          ),
+        ),
+      ),
+    );
+    Future<void> waitFor(bool Function() ready) async {
+      for (var i = 0; i < 40 && !ready(); i++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 20)),
+        );
+        await tester.pump();
+      }
+      expect(ready(), true);
+    }
+    await tester.pumpWidget(show(null));
+    await waitFor(() => find.byType(RawImage).evaluate().isNotEmpty);
+    final displayed = tester.widget<RawImage>(find.byType(RawImage)).image!;
+    await tester.pumpWidget(show((value) => sample = value));
+    await waitFor(() => sample != null);
+    expect(sample!.$1, displayed.width);
+    expect(sample!.$2, displayed.height);
+    expect(sample!.$3.length, 288);
+    expect(tester.widget<RawImage>(find.byType(RawImage)).image, same(displayed));
+    await tester.pumpWidget(const SizedBox());
+    expect(decodeBudget.active, 0);
+  });
   testWidgets(
     'grid GIF playback has two players and reduced motion releases both',
     (tester) async {

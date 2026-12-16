@@ -162,9 +162,107 @@ pub async fn clear_media_cache() -> Result<(), String> {
     yasomi_engine::api::clear_media_cache()
 }
 pub async fn present_results_json(request: String) -> Result<String, String> {
-    tokio::task::spawn_blocking(move || yasomi_engine::api::present_results_json(request))
+    tokio::task::spawn_blocking(move || present_with_preview_samples(request))
         .await
         .map_err(|_| "presentation worker stopped")?
+}
+
+// Convert bounded samples from already displayed thumbnails using the shared
+// Engine fingerprint and rights validation. The FRB signature stays stable.
+fn present_with_preview_samples(request: String) -> Result<String, String> {
+    if !request.contains("\"preview_samples\"") {
+        return yasomi_engine::api::present_results_json(request);
+    }
+    if request.len() > 8 * 1024 * 1024 {
+        return Err("presentation request too large".into());
+    }
+    let mut request: serde_json::Value =
+        serde_json::from_str(&request).map_err(|_| "invalid presentation request")?;
+    if let Some(samples) = request.as_object_mut().and_then(|r| r.remove("preview_samples")) {
+        #[derive(serde::Deserialize)]
+        struct Sample {
+            width: u32,
+            height: u32,
+            rgba: Vec<u8>,
+        }
+        let samples: HashMap<String, Sample> =
+            serde_json::from_value(samples).map_err(|_| "invalid preview samples")?;
+        if samples.len() > 96 {
+            return Err("preview sample budget exceeded".into());
+        }
+        let mut evidence = serde_json::Map::new();
+        for result in request["results"].as_array().into_iter().flatten() {
+            let Some(provider) = result["provider"].as_str() else { continue };
+            let Some(id) = result["id"].as_str() else { continue };
+            let key = format!("{provider}:{id}");
+            let Some(sample) = samples.get(&key) else { continue };
+            if !(1..=520).contains(&sample.width)
+                || !(1..=520).contains(&sample.height)
+                || sample.rgba.len() != 288
+            {
+                continue;
+            }
+            let media: yasomi_engine::Media =
+                serde_json::from_value(result.clone()).map_err(|_| "invalid sampled result")?;
+            if media.media_type != "image" || media.preview_url.is_none()
+                || media.preview_url == media.original_url
+            {
+                continue;
+            }
+            if let Ok(mut fingerprint) = yasomi_engine::results::fingerprint(&media, 9, 8, &sample.rgba) {
+                fingerprint.aspect_milli = sample.width * 1000 / sample.height;
+                evidence.insert(key, serde_json::json!({"fingerprint": fingerprint}));
+            }
+        }
+        request["visual_matching"] = serde_json::Value::Bool(true);
+        request["evidence"] = serde_json::Value::Object(evidence);
+    }
+    yasomi_engine::api::present_results_json(request.to_string())
+}
+
+#[cfg(test)]
+mod preview_matching_tests {
+    use super::*;
+
+    #[test]
+    fn preview_samples_group_similar_images_and_preserve_credits() {
+        let mut samples = serde_json::Map::new();
+        let mut results = Vec::new();
+        for (provider, id, rgb, license) in [
+            ("openverse", "one", [180, 20, 20, 255], "cc0"),
+            ("wikimedia", "two", [180, 20, 20, 255], "cc0"),
+            ("artic", "three", [184, 20, 20, 255], "cc0"),
+            ("met", "different", [20, 20, 180, 255], "cc0"),
+            ("met", "restricted", [180, 20, 20, 255], "all rights reserved"),
+            ("pinterest", "excluded", [180, 20, 20, 255], "cc0"),
+        ] {
+            let mut media = yasomi_engine::Media::empty(
+                provider, id.into(), id.into(), format!("https://example.org/{id}"),
+            );
+            media.media_type = "image".into();
+            media.preview_url = Some(format!("https://example.org/{id}-preview.png"));
+            media.original_url = Some(format!("https://example.org/{id}-full.png"));
+            media.license = Some(license.into());
+            media.attribution = Some(format!("Credit for {id}"));
+            samples.insert(
+                yasomi_engine::results::media_key(&media),
+                serde_json::json!({"width": 200, "height": 100, "rgba": rgb.repeat(72)}),
+            );
+            results.push(media);
+        }
+        let groups: serde_json::Value = serde_json::from_str(
+            &present_with_preview_samples(serde_json::json!({
+                "results": results, "query": "", "ordering": "balanced",
+                "preview_samples": samples,
+            }).to_string()).unwrap(),
+        ).unwrap();
+        let groups = groups.as_array().unwrap();
+        assert_eq!(groups.len(), 4);
+        let matching = groups.iter().find(|group| group["visually_similar"] == true).unwrap();
+        let credits: std::collections::BTreeSet<_> = matching["sources"].as_array().unwrap()
+            .iter().map(|source| source["attribution"].as_str().unwrap()).collect();
+        assert_eq!(credits, ["Credit for one", "Credit for three", "Credit for two"].into_iter().collect());
+    }
 }
 
 #[frb(sync)]

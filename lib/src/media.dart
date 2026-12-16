@@ -24,6 +24,7 @@ final mediaProvider = FutureProvider.autoDispose
 int _mediaJobSequence = 0;
 final decodeBudget = DecodeBudget();
 final previewPlaybackBudget = PreviewPlaybackBudget();
+typedef PreviewSample = (int, int, Uint8List);
 Future<T> _withDecodeSlot<T>(
   Future<T> Function() decode, {
   DecodeRequest? request,
@@ -95,6 +96,7 @@ class NativeMediaImage extends ConsumerWidget {
     required this.provider,
     this.showPlaybackControls = false,
     this.animatePreview = false,
+    this.onPreviewSample,
   });
   final String url;
   final int size;
@@ -102,6 +104,7 @@ class NativeMediaImage extends ConsumerWidget {
   final String provider;
   final bool showPlaybackControls;
   final bool animatePreview;
+  final ValueChanged<PreviewSample>? onPreviewSample;
   @override
   Widget build(BuildContext context, WidgetRef ref) => ref
       .watch(mediaProvider((provider, url)))
@@ -119,6 +122,7 @@ class NativeMediaImage extends ConsumerWidget {
           fit: fit,
           showPlaybackControls: showPlaybackControls,
           animatePreview: animatePreview,
+          onPreviewSample: onPreviewSample,
         ),
       );
 }
@@ -132,12 +136,14 @@ class BoundedMedia extends StatefulWidget {
     required this.fit,
     this.showPlaybackControls = false,
     this.animatePreview = false,
+    this.onPreviewSample,
   });
   final Uint8List bytes;
   final int size;
   final BoxFit fit;
   final bool showPlaybackControls;
   final bool animatePreview;
+  final ValueChanged<PreviewSample>? onPreviewSample;
   @override
   State<BoundedMedia> createState() => _BoundedMediaState();
 }
@@ -159,6 +165,7 @@ class _BoundedMediaState extends State<BoundedMedia>
   bool busy = false;
   DecodeRequest? decodeRequest;
   DecodeRequest? frameRequest;
+  DecodeRequest? sampleRequest;
   bool memoryPaused = false;
   bool visibilitySuspended = false;
   int decodedFrames = 0;
@@ -207,6 +214,11 @@ class _BoundedMediaState extends State<BoundedMedia>
   @override
   void didUpdateWidget(covariant BoundedMedia old) {
     super.didUpdateWidget(old);
+    if (widget.onPreviewSample == null) {
+      sampleRequest?.cancel();
+    } else if (old.onPreviewSample == null) {
+      unawaited(samplePreview());
+    }
     if (!identical(old.bytes, widget.bytes) || old.size != widget.size) load();
     if (old.animatePreview != widget.animatePreview) {
       previewPlaybackBudget.release(this);
@@ -283,6 +295,7 @@ class _BoundedMediaState extends State<BoundedMedia>
     if (!inViewport) {
       decodeRequest?.cancel();
       frameRequest?.cancel();
+      sampleRequest?.cancel();
       if (widget.animatePreview && codec != null) {
         generation++;
         final retained = image;
@@ -304,6 +317,7 @@ class _BoundedMediaState extends State<BoundedMedia>
       unawaited(load());
       return;
     }
+    if (returning) unawaited(samplePreview());
     retryBusyPreview();
   }
 
@@ -316,6 +330,7 @@ class _BoundedMediaState extends State<BoundedMedia>
     if (!foreground) {
       decodeRequest?.cancel();
       frameRequest?.cancel();
+      sampleRequest?.cancel();
     }
     checkVisibilityLater();
     syncPreviewPlayback();
@@ -347,8 +362,10 @@ class _BoundedMediaState extends State<BoundedMedia>
     decoding = false;
     decodeRequest?.cancel();
     frameRequest?.cancel();
+    sampleRequest?.cancel();
     decodeRequest = null;
     frameRequest = null;
+    sampleRequest = null;
     timer?.cancel();
     timer = null;
     final oldCodec = codec;
@@ -453,6 +470,7 @@ class _BoundedMediaState extends State<BoundedMedia>
           ),
         );
       }, request: request);
+      if (id == generation) unawaited(samplePreview());
     } catch (error) {
       own?.dispose();
       if (mounted && id == generation) {
@@ -464,6 +482,53 @@ class _BoundedMediaState extends State<BoundedMedia>
     } finally {
       descriptor?.dispose();
       buffer?.dispose();
+    }
+  }
+
+  Future<void> samplePreview() async {
+    final callback = widget.onPreviewSample;
+    if (callback == null || sampleRequest != null || frames != 1 ||
+        image == null || !inViewport || !foreground || memoryPaused) {
+      return;
+    }
+    final id = generation;
+    final request = DecodeRequest();
+    sampleRequest = request;
+    try {
+      final sample = await decodeBudget.run<PreviewSample?>(() async {
+        final current = image;
+        if (!mounted || id != generation || current == null ||
+            current.width > 520 || current.height > 520) {
+          return null;
+        }
+        final frame = current.clone();
+        try {
+          final bytes = await frame.toByteData(format: ui.ImageByteFormat.rawStraightRgba);
+          if (bytes == null) return null;
+          final pixels = Uint8List(288);
+          for (var y = 0; y < 8; y++) {
+            for (var x = 0; x < 9; x++) {
+              final offset = (((2 * y + 1) * frame.height ~/ 16) * frame.width +
+                  (2 * x + 1) * frame.width ~/ 18) * 4;
+              final target = (y * 9 + x) * 4;
+              for (var channel = 0; channel < 4; channel++) {
+                pixels[target + channel] = bytes.getUint8(offset + channel);
+              }
+            }
+          }
+          return (frame.width, frame.height, pixels);
+        } finally {
+          frame.dispose();
+        }
+      }, request: request);
+      if (mounted && id == generation && inViewport && foreground &&
+          widget.onPreviewSample != null && sample != null) {
+        callback(sample);
+      }
+    } catch (_) {
+      // Preview sampling is optional and shares the normal bounded codec queue.
+    } finally {
+      if (identical(sampleRequest, request)) sampleRequest = null;
     }
   }
 

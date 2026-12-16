@@ -18,6 +18,7 @@ class FakeEngine extends Engine {
     String ordering,
     List<String> providerOrder, {
     Json filters = const {},
+    Json? previewSamples,
   }) async {
     presentations.add(Map<String, dynamic>.of(filters));
     return results
@@ -161,6 +162,27 @@ class PendingDownloadEngine extends FakeEngine {
 
 void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
+  testWidgets('similar preview matching is opt-in on the search route', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [engineProvider.overrideWithValue(FakeEngine())],
+        child: const YasomiApp(),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Hybrid Search'));
+    await tester.pumpAndSettle();
+    final chip = find.widgetWithText(FilterChip, 'Match similar previews');
+    expect(tester.widget<FilterChip>(chip).selected, false);
+    await tester.tap(chip);
+    await tester.pumpAndSettle();
+    expect(tester.widget<FilterChip>(chip).selected, true);
+    await tester.tap(chip);
+    await tester.pumpAndSettle();
+    expect(tester.widget<FilterChip>(chip).selected, false);
+  });
   testWidgets(
     'named presets restore usable sources, persist selection and reset with preferences',
     (tester) async {

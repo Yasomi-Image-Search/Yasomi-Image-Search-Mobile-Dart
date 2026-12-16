@@ -2195,6 +2195,40 @@ class _SearchPageState extends ConsumerState<_SearchPage> {
   Json filters = {};
   String presentation = 'masonry';
   int presentationGeneration = 0;
+  bool visualMatching = false;
+  int visualEpoch = 0;
+  Timer? previewPresentationTimer;
+  final previewSamples = <String, (String, Json)>{};
+
+  void Function(Json, PreviewSample)? previewReceiver() {
+    if (!visualMatching) return null;
+    final epoch = visualEpoch;
+    return (item, sample) => acceptPreview(item, sample, epoch);
+  }
+
+  void clearPreviewSamples() {
+    visualEpoch++;
+    previewPresentationTimer?.cancel();
+    previewPresentationTimer = null;
+    previewSamples.clear();
+  }
+
+  void acceptPreview(Json item, PreviewSample sample, int epoch) {
+    if (!mounted || !visualMatching || epoch != visualEpoch) return;
+    final key = '${item['provider']}:${item['id']}';
+    if (previewSamples.length >= 96 || previewSamples.containsKey(key)) return;
+    previewSamples[key] = (item['preview_url'] as String, {
+      'width': sample.$1,
+      'height': sample.$2,
+      'rgba': sample.$3,
+    });
+    previewPresentationTimer ??= Timer(const Duration(milliseconds: 160), () {
+      previewPresentationTimer = null;
+      if (mounted && visualMatching && epoch == visualEpoch) {
+        unawaited(refreshPresentation(generation));
+      }
+    });
+  }
   int fetchedRecords = 0;
   int releasedRecords = 0;
   final Map<String, String> errors = {};
@@ -2207,6 +2241,17 @@ class _SearchPageState extends ConsumerState<_SearchPage> {
   int generation = 0;
   Future<void> refreshPresentation(int searchGeneration) async {
     final update = ++presentationGeneration;
+    final samples = <String, Json>{};
+    if (visualMatching) {
+      for (final item in items) {
+        final key = '${item['provider']}:${item['id']}';
+        final sample = previewSamples[key];
+        if (sample != null && sample.$1 == item['preview_url']) {
+          samples[key] = sample.$2;
+        }
+      }
+      previewSamples.removeWhere((key, _) => !samples.containsKey(key));
+    }
     try {
       final groups = await engine.present(
         List<Json>.of(items),
@@ -2214,6 +2259,7 @@ class _SearchPageState extends ConsumerState<_SearchPage> {
         ordering,
         widget.state.providerOrder,
         filters: filters,
+        previewSamples: samples.isEmpty ? null : samples,
       );
       if (!mounted ||
           generation != searchGeneration ||
@@ -2235,7 +2281,9 @@ class _SearchPageState extends ConsumerState<_SearchPage> {
         );
       });
     } catch (_) {
-      if (mounted && generation == searchGeneration) {
+      if (mounted &&
+          generation == searchGeneration &&
+          update == presentationGeneration) {
         setState(
           () => errors['presentation'] =
               'Could not organize results. Retry the search.',
@@ -2246,6 +2294,7 @@ class _SearchPageState extends ConsumerState<_SearchPage> {
 
   void chooseSources(Set<String> ids) {
     generation++;
+    clearPreviewSamples();
     cancelRequests();
     setState(() {
       selected = ids;
@@ -2373,6 +2422,7 @@ class _SearchPageState extends ConsumerState<_SearchPage> {
   @override
   void dispose() {
     generation++;
+    clearPreviewSamples();
     cancelRequests();
     query.dispose();
     super.dispose();
@@ -2396,6 +2446,7 @@ class _SearchPageState extends ConsumerState<_SearchPage> {
     setState(() {
       loading = true;
       if (!more && retry == null) {
+        clearPreviewSamples();
         items.clear();
         rendered.clear();
         errors.clear();
@@ -2504,6 +2555,7 @@ class _SearchPageState extends ConsumerState<_SearchPage> {
             controller: query,
             onChanged: (_) {
               generation++;
+              clearPreviewSamples();
               cancelRequests();
               setState(() {
                 loading = false;
@@ -2613,6 +2665,17 @@ class _SearchPageState extends ConsumerState<_SearchPage> {
                       errors.remove('presentation');
                     });
                     await refreshPresentation(generation);
+                  },
+                ),
+                FilterChip(
+                  label: const Text('Match similar previews'),
+                  selected: visualMatching,
+                  onSelected: (enabled) {
+                    setState(() {
+                      clearPreviewSamples();
+                      visualMatching = enabled;
+                    });
+                    unawaited(refreshPresentation(generation));
                   },
                 ),
                 DropdownButton<String>(
@@ -2766,6 +2829,7 @@ class _SearchPageState extends ConsumerState<_SearchPage> {
                             items: rendered,
                             cardWidth: widget.state.cardWidth,
                             animatePreviews: widget.state.animatePreviews,
+                            previewSampling: previewReceiver(),
                             presentation: presentation,
                             filtersActive: filters.isNotEmpty,
                             favorite: (item) {
@@ -2820,6 +2884,7 @@ class MediaGrid extends StatelessWidget {
     this.presentation = 'masonry',
     this.cardWidth = 260,
     this.animatePreviews = false,
+    this.previewSampling,
     this.filtersActive = false,
   });
   final List<Json> items;
@@ -2834,6 +2899,7 @@ class MediaGrid extends StatelessWidget {
   final String presentation;
   final int cardWidth;
   final bool animatePreviews;
+  final void Function(Json, PreviewSample)? previewSampling;
   final bool filtersActive;
   void _openItem(BuildContext context, Json item) {
     unawaited(
@@ -3000,6 +3066,7 @@ class MediaGrid extends StatelessWidget {
               ...source,
               '_sources': allSources,
               '_matching_source_keys': item['_matching_source_keys'],
+              '_visually_similar': item['_visually_similar'],
             });
           }
         }
@@ -3008,6 +3075,7 @@ class MediaGrid extends StatelessWidget {
         items: rows,
         cardWidth: cardWidth,
         animatePreviews: animatePreviews,
+        previewSampling: previewSampling,
         favorite: favorite,
         saved: saved,
         isSaved: isSaved,
@@ -3124,11 +3192,15 @@ class MediaGrid extends StatelessWidget {
                                       Icons.image_not_supported_outlined,
                                     )
                                   : NativeMediaImage(
+                                      key: ValueKey((item['provider'], item['id'], preview)),
                                       provider: item['provider'] as String,
                                       url: preview.toString(),
                                       size: 520,
                                       fit: BoxFit.cover,
                                       animatePreview: animatePreviews,
+                                      onPreviewSample: previewSampling != null && maySampleResultPreview(item)
+                                          ? (sample) => previewSampling!(item, sample)
+                                          : null,
                                     ),
                             ),
                           ),
@@ -3165,7 +3237,7 @@ class MediaGrid extends StatelessWidget {
                           Padding(
                             padding: const EdgeInsets.fromLTRB(12, 0, 12, 10),
                             child: Text(
-                              '${item['author'] ?? 'Unknown creator'} · ${item['provider']}${(item['_sources'] as List?) != null && (item['_sources'] as List).length > 1 ? ' · ${(item['_sources'] as List).length} sources' : ''}',
+                              '${item['author'] ?? 'Unknown creator'} · ${item['provider']}${(item['_sources'] as List?) != null && (item['_sources'] as List).length > 1 ? ' · ${(item['_sources'] as List).length} ${item['_visually_similar'] == true ? 'similar sources' : 'sources'}' : ''}',
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: const TextStyle(
@@ -3535,7 +3607,9 @@ class _MediaViewerState extends State<MediaViewer> {
                             (item['_sources'] as List).length > 1)
                           ExpansionTile(
                             title: Text(
-                              '${(item['_sources'] as List).length} original sources',
+                              item['_visually_similar'] == true
+                                  ? '${(item['_sources'] as List).length} visually similar sources'
+                                  : '${(item['_sources'] as List).length} original sources',
                             ),
                             children: (item['_sources'] as List)
                                 .cast<Json>()
