@@ -2026,11 +2026,14 @@ class _HomeState extends ConsumerState<_Home> {
                               alignment: Alignment.centerLeft,
                               child: TextButton(
                                 onPressed: () => setState(
-                                  () => showExternalSources = !showExternalSources,
+                                  () => showExternalSources =
+                                      !showExternalSources,
                                 ),
-                                child: Text(showExternalSources
-                                    ? 'Hide website-only sources'
-                                    : 'Show website-only sources (${external.length})'),
+                                child: Text(
+                                  showExternalSources
+                                      ? 'Hide website-only sources'
+                                      : 'Show website-only sources (${external.length})',
+                                ),
                               ),
                             ),
                         ],
@@ -2584,36 +2587,37 @@ class _SearchPageState extends ConsumerState<_SearchPage> {
     appBar: AppBar(title: Text(widget.title)),
     body: Column(
       children: [
-        if (supportsSearch) Padding(
-          padding: const EdgeInsets.all(16),
-          child: TextField(
-            controller: query,
-            onChanged: (_) {
-              generation++;
-              clearPreviewSamples();
-              cancelRequests();
-              setState(() {
-                loading = false;
-                items.clear();
-                rendered.clear();
-                errors.clear();
-                next.clear();
-                failedPages.clear();
-              });
-            },
-            textInputAction: TextInputAction.search,
-            onSubmitted: (_) => search(),
-            decoration: InputDecoration(
-              hintText: 'Search images…',
-              prefixIcon: const Icon(Icons.search),
-              suffixIcon: IconButton(
-                tooltip: 'Search',
-                onPressed: () => search(),
-                icon: const Icon(Icons.arrow_forward),
+        if (supportsSearch)
+          Padding(
+            padding: const EdgeInsets.all(16),
+            child: TextField(
+              controller: query,
+              onChanged: (_) {
+                generation++;
+                clearPreviewSamples();
+                cancelRequests();
+                setState(() {
+                  loading = false;
+                  items.clear();
+                  rendered.clear();
+                  errors.clear();
+                  next.clear();
+                  failedPages.clear();
+                });
+              },
+              textInputAction: TextInputAction.search,
+              onSubmitted: (_) => search(),
+              decoration: InputDecoration(
+                hintText: 'Search images…',
+                prefixIcon: const Icon(Icons.search),
+                suffixIcon: IconButton(
+                  tooltip: 'Search',
+                  onPressed: () => search(),
+                  icon: const Icon(Icons.arrow_forward),
+                ),
               ),
             ),
           ),
-        ),
         if (supportsSearch && suggestions.isNotEmpty)
           SizedBox(
             height: 48,
