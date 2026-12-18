@@ -42,12 +42,23 @@ void main() {
     (tester) async {
       final engine = CacheEngine();
       final dynamic state = await mount(tester, engine);
-      await tester.tap(find.byTooltip('Favorite provider').first);
+      final nasaCard = find.ancestor(
+        of: find.text('NASA'),
+        matching: find.byType(Card),
+      );
+      await tester.tap(
+        find.descendant(
+          of: nasaCard,
+          matching: find.byTooltip('Favorite provider'),
+        ),
+      );
       await tester.pumpAndSettle();
       expect(state.favoriteProviders, {'nasa'});
       expect(state.pinned, isEmpty);
       expect(state.favorites, isEmpty);
-      await tester.tap(find.byTooltip('Pin provider').first);
+      await tester.tap(
+        find.descendant(of: nasaCard, matching: find.byTooltip('Pin provider')),
+      );
       await tester.pumpAndSettle();
       expect(state.favoriteProviders, {'nasa'});
       expect(state.pinned, {'nasa'});

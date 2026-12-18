@@ -125,7 +125,13 @@ void main() {
         throwsA(contains('download cancelled')),
       );
       expect(await cancelledFile.exists(), false);
-      expect(providers.where((p) => p['search'] == true).length, 11);
+      expect(providers.where((p) => p['search'] == true).length, 13);
+      expect(
+        providers
+            .where((p) => p['aggregation'] == 'indexed_subset')
+            .map((p) => p['id']),
+        unorderedEquals(['flickr', 'smithsonian']),
+      );
       expect(
         providers.any((p) => p['id'] == 'lemmy' && p['search'] == true),
         isTrue,
@@ -196,9 +202,15 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Hybrid Search'), findsOneWidget);
       await capture(screenshot, 'home');
-      await tester.tap(find.text('Pinterest'));
+      expect(find.text('Pinterest'), findsNothing);
+      await tester.tap(find.textContaining('Show website-only sources'));
       await tester.pumpAndSettle();
-      expect(find.text('Open provider'), findsOneWidget);
+      final pinterest = find.text('Pinterest').hitTestable();
+      await tester.scrollUntilVisible(pinterest, 180);
+      await tester.tap(pinterest);
+      await tester.pumpAndSettle();
+      expect(find.text('Open Pinterest website'), findsOneWidget);
+      expect(find.byType(EditableText), findsNothing);
       await tester.pageBack();
       await tester.pumpAndSettle();
       await tester.tap(find.text('Collections'));

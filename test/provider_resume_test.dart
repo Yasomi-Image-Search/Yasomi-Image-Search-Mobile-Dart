@@ -20,7 +20,7 @@ void main() {
         final dynamic state = await mount(tester, CacheEngine());
         expect(state.prefs, isNotNull);
         expect(state.lastProvider, null);
-        expect(find.text('Find your next inspiration.'), findsOneWidget);
+        expect(find.text('Search images'), findsOneWidget);
         await tester.pumpWidget(const SizedBox());
       }
     },
@@ -68,7 +68,7 @@ void main() {
       expect(backup, isNot(contains('lastProvider')));
       await tester.pumpWidget(const SizedBox());
       state = await mount(tester, engine);
-      expect(find.text('Find your next inspiration.'), findsOneWidget);
+      expect(find.text('Search images'), findsOneWidget);
       expect(find.text('Resume NASA'), findsOneWidget);
       await tester.tap(find.text('Resume NASA'));
       await tester.pumpAndSettle();

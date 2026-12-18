@@ -1143,6 +1143,7 @@ class _Home extends ConsumerStatefulWidget {
 
 class _HomeState extends ConsumerState<_Home> {
   int destination = 0;
+  bool showExternalSources = false;
   bool updateBusy = false;
   bool prereleaseUpdates = false;
   static const updateKey = String.fromEnvironment('YASOMI_UPDATE_PUBLIC_KEY');
@@ -1944,9 +1945,24 @@ class _HomeState extends ConsumerState<_Home> {
                       final bi = widget.state.providerOrder.indexOf(
                         b['id'] as String,
                       );
-                      return (ai < 0 ? 999 : ai).compareTo(bi < 0 ? 999 : bi);
+                      final order = (ai < 0 ? 999 : ai).compareTo(
+                        bi < 0 ? 999 : bi,
+                      );
+                      if (order != 0) return order;
+                      final featured = (b['id'] == 'openverse' ? 1 : 0)
+                          .compareTo(a['id'] == 'openverse' ? 1 : 0);
+                      if (featured != 0) return featured;
+                      return (a['name'] as String).compareTo(
+                        b['name'] as String,
+                      );
                     });
-                final recent = sorted
+                final searchable = sorted.where((p) => p['search'] == true);
+                final external = sorted.where((p) => p['search'] != true);
+                final displayed = [
+                  ...searchable,
+                  if (showExternalSources) ...external,
+                ];
+                final recent = searchable
                     .where((p) => p['id'] == widget.state.lastProvider)
                     .firstOrNull;
                 return CustomScrollView(
@@ -1956,13 +1972,13 @@ class _HomeState extends ConsumerState<_Home> {
                       sliver: SliverList.list(
                         children: [
                           Text(
-                            'Find your next inspiration.',
+                            'Search images',
                             style: Theme.of(context).textTheme.headlineLarge
                                 ?.copyWith(fontWeight: FontWeight.w600),
                           ),
                           const SizedBox(height: 12),
                           const Text(
-                            'Your favorite image worlds. One quiet space.',
+                            'Choose a source to search here, without an account.',
                             style: TextStyle(
                               color: Color(0xFFA1A1AA),
                               fontSize: 17,
@@ -1995,12 +2011,28 @@ class _HomeState extends ConsumerState<_Home> {
                               trailing: const Icon(Icons.arrow_forward),
                               onTap: () => open(
                                 providers
-                                    .where((p) => p['search'] == true)
+                                    .where(
+                                      (p) =>
+                                          p['search'] == true &&
+                                          p['aggregation'] != 'indexed_subset',
+                                    )
                                     .toList(),
                                 'Hybrid Search',
                               ),
                             ),
                           ),
+                          if (external.isNotEmpty)
+                            Align(
+                              alignment: Alignment.centerLeft,
+                              child: TextButton(
+                                onPressed: () => setState(
+                                  () => showExternalSources = !showExternalSources,
+                                ),
+                                child: Text(showExternalSources
+                                    ? 'Hide website-only sources'
+                                    : 'Show website-only sources (${external.length})'),
+                              ),
+                            ),
                         ],
                       ),
                     ),
@@ -2018,9 +2050,9 @@ class _HomeState extends ConsumerState<_Home> {
                                 crossAxisSpacing: 8,
                                 mainAxisSpacing: 8,
                               ),
-                          itemCount: sorted.length,
+                          itemCount: displayed.length,
                           itemBuilder: (context, index) {
-                            final p = sorted[index];
+                            final p = displayed[index];
                             return Card(
                               child: InkWell(
                                 borderRadius: BorderRadius.circular(20),
@@ -2093,7 +2125,9 @@ class _HomeState extends ConsumerState<_Home> {
                                         ),
                                       ),
                                       Text(
-                                        '${p['category']} · ${p['status']}',
+                                        p['search'] == true
+                                            ? 'Search in Yasomi'
+                                            : 'Website only · ${p['status']}',
                                         maxLines: 1,
                                         overflow: TextOverflow.ellipsis,
                                         style: const TextStyle(
@@ -2235,6 +2269,7 @@ class _SearchPageState extends ConsumerState<_SearchPage> {
   final Map<String, int> next = {};
   final Map<String, int> failedPages = {};
   late Set<String> selected;
+  bool get supportsSearch => widget.providers.any((p) => p['search'] == true);
   late Engine engine;
   final Set<String> activeRequests = {};
   bool loading = false;
@@ -2549,7 +2584,7 @@ class _SearchPageState extends ConsumerState<_SearchPage> {
     appBar: AppBar(title: Text(widget.title)),
     body: Column(
       children: [
-        Padding(
+        if (supportsSearch) Padding(
           padding: const EdgeInsets.all(16),
           child: TextField(
             controller: query,
@@ -2579,7 +2614,7 @@ class _SearchPageState extends ConsumerState<_SearchPage> {
             ),
           ),
         ),
-        if (suggestions.isNotEmpty)
+        if (supportsSearch && suggestions.isNotEmpty)
           SizedBox(
             height: 48,
             child: ListView(
@@ -2749,15 +2784,17 @@ class _SearchPageState extends ConsumerState<_SearchPage> {
               ],
             ),
           ),
-        if (selected.isEmpty)
+        if (supportsSearch && selected.isEmpty)
+          const Expanded(
+            child: Center(child: Text('Select at least one source to search.')),
+          ),
+        if (!supportsSearch)
           Expanded(
             child: Center(
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  const Text(
-                    'This provider is available in your system browser.',
-                  ),
+                  Text('${widget.title} search is unavailable in Yasomi.'),
                   const SizedBox(height: 12),
                   FilledButton.icon(
                     onPressed: () {
@@ -2769,7 +2806,7 @@ class _SearchPageState extends ConsumerState<_SearchPage> {
                       }
                     },
                     icon: const Icon(Icons.open_in_new),
-                    label: const Text('Open provider'),
+                    label: Text('Open ${widget.title} website'),
                   ),
                 ],
               ),
