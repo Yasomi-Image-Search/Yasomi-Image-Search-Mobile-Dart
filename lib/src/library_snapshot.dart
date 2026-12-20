@@ -83,7 +83,9 @@ Json publicLibrarySnapshot(Json input) {
   if (rawFavoriteKeys != null &&
       (rawFavoriteKeys is! List ||
           rawFavoriteKeys.length > maxLibraryItems ||
-          rawFavoriteKeys.any((id) => id is! String || !identities.contains(id)))) {
+          rawFavoriteKeys.any(
+            (id) => id is! String || !identities.contains(id),
+          ))) {
     throw const FormatException('Library contains invalid favorites');
   }
   final favoriteKeys = (rawFavoriteKeys as List?)?.cast<String>().toSet();

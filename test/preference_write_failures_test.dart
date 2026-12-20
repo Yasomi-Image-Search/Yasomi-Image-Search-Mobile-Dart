@@ -147,7 +147,7 @@ void main() {
         final dynamic state = await mount(tester, store);
         store.failureKey = 'collections';
         store.throwFailure = throwing;
-        state.changeLibrary((saved, groups, covers) {
+        state.changeLibrary((saved, groups, covers, _) {
           saved['artic:2'] = media('2');
           groups['New'] = <String>{'artic:2'};
           covers['New'] = 'artic:2';

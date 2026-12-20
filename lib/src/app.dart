@@ -239,7 +239,8 @@ class _YasomiAppState extends ConsumerState<YasomiApp> {
       final snapshot = publicLibrarySnapshot({
         'version': 1,
         'favorites': saved,
-        'favoriteKeys': loaded.getStringList('favoriteKeys')
+        'favoriteKeys': loaded
+            .getStringList('favoriteKeys')
             ?.where(savedIds.contains)
             .toList(),
         'collections': cleanGroups,
@@ -331,7 +332,9 @@ class _YasomiAppState extends ConsumerState<YasomiApp> {
         'downloads': jsonEncode(downloads),
         'downloadDirectory': downloadDirectory,
         'favorites': (snapshot['favorites'] as List).map(jsonEncode).toList(),
-        'favoriteKeys': (snapshot['favoriteKeys'] as List?)?.cast<String>().toList(),
+        'favoriteKeys': (snapshot['favoriteKeys'] as List?)
+            ?.cast<String>()
+            .toList(),
       });
       if (mounted && revision == _saveRevision) {
         setState(
@@ -376,7 +379,9 @@ class _YasomiAppState extends ConsumerState<YasomiApp> {
       );
     favoriteKeys
       ..clear()
-      ..addAll((snapshot['favoriteKeys'] as List?)?.cast<String>() ?? favorites.keys);
+      ..addAll(
+        (snapshot['favoriteKeys'] as List?)?.cast<String>() ?? favorites.keys,
+      );
     collections
       ..clear()
       ..addAll(
@@ -406,7 +411,10 @@ class _YasomiAppState extends ConsumerState<YasomiApp> {
       final covers = Map<String, String>.of(collectionCovers);
       final selectedFavorites = Set<String>.of(favoriteKeys);
       change(saved, groups, covers, selectedFavorites);
-      final retained = {...selectedFavorites, ...groups.values.expand((ids) => ids)};
+      final retained = {
+        ...selectedFavorites,
+        ...groups.values.expand((ids) => ids),
+      };
       saved.removeWhere((key, _) => !retained.contains(key));
       final snapshot = librarySnapshot(
         saved: saved,
@@ -961,7 +969,9 @@ class _YasomiAppState extends ConsumerState<YasomiApp> {
     if (incomingFavoriteKeys != null &&
         (incomingFavoriteKeys is! List ||
             incomingFavoriteKeys.length > maxLibraryItems ||
-            incomingFavoriteKeys.any((key) => key is! String || !incoming.containsKey(key)))) {
+            incomingFavoriteKeys.any(
+              (key) => key is! String || !incoming.containsKey(key),
+            ))) {
       throw const FormatException('Invalid favorites in backup');
     }
     final rawCovers = backup['collectionCovers'] ?? <String, dynamic>{};
@@ -1850,7 +1860,12 @@ class _HomeState extends ConsumerState<_Home> {
                 ),
               );
               if (yes == true) {
-                widget.state.changeLibrary((saved, groups, covers, selectedFavorites) {
+                widget.state.changeLibrary((
+                  saved,
+                  groups,
+                  covers,
+                  selectedFavorites,
+                ) {
                   selectedFavorites.clear();
                 });
               }
@@ -1991,15 +2006,18 @@ class _HomeState extends ConsumerState<_Home> {
                 final recent = searchable
                     .where((p) => p['id'] == widget.state.lastProvider)
                     .firstOrNull;
-                final homeSource = searchable
-                    .where((p) => p['id'] == 'openverse')
-                    .firstOrNull ?? searchable.firstOrNull;
+                final homeSource =
+                    searchable
+                        .where((p) => p['id'] == 'openverse')
+                        .firstOrNull ??
+                    searchable.firstOrNull;
                 void searchFromHome() {
                   final source = homeSource;
                   final query = homeQuery.text.trim();
                   if (source == null || query.isEmpty) return;
                   open([source], source['name'] as String, initialQuery: query);
                 }
+
                 return CustomScrollView(
                   slivers: [
                     SliverPadding(
@@ -2172,9 +2190,10 @@ class _HomeState extends ConsumerState<_Home> {
                                       ),
                                       Text(
                                         p['search'] == true
-                                            ? p['unrated_archive'] == true && widget.state.safeOnly
-                                                ? 'Unrated results · review before searching'
-                                                : 'Search in Yasomi'
+                                            ? p['unrated_archive'] == true &&
+                                                      widget.state.safeOnly
+                                                  ? 'Unrated results · review before searching'
+                                                  : 'Search in Yasomi'
                                             : 'Website only · ${p['status']}',
                                         maxLines: 1,
                                         overflow: TextOverflow.ellipsis,
@@ -2582,7 +2601,8 @@ class _SearchPageState extends ConsumerState<_SearchPage> {
                 text,
                 provider,
                 requestedPage,
-                safeOnly: safeOnly &&
+                safeOnly:
+                    safeOnly &&
                     !(includeUnratedArchives && archives.contains(provider)),
                 excludedTags: excludedTags,
                 requestId: requestId,

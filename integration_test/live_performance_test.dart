@@ -32,8 +32,11 @@ void main() {
           DateTime.now().isBefore(deadline)) {
         await tester.pump(const Duration(milliseconds: 150));
       }
-      expect(find.byType(MediaGrid), findsOneWidget,
-          reason: 'Opening the app and submitting its real search form must show results');
+      expect(
+        find.byType(MediaGrid),
+        findsOneWidget,
+        reason: 'Opening the app and submitting its real search form must show results',
+      );
       expect(find.text('Openverse'), findsOneWidget);
       await tester.pumpWidget(const SizedBox.shrink());
       await tester.pumpAndSettle();

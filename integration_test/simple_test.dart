@@ -206,7 +206,11 @@ void main() {
       await tester.tap(find.textContaining('Show website-only sources'));
       await tester.pumpAndSettle();
       final pinterest = find.text('Pinterest').hitTestable();
-      await tester.scrollUntilVisible(pinterest, 180);
+      await tester.scrollUntilVisible(
+        pinterest,
+        180,
+        scrollable: find.byType(Scrollable).first,
+      );
       await tester.tap(pinterest);
       await tester.pumpAndSettle();
       expect(find.text('Open Pinterest website'), findsOneWidget);

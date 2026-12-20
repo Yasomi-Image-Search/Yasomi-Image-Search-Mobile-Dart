@@ -490,12 +490,22 @@ class _AccountManagerState extends ConsumerState<AccountManager> {
         Text('Pinterest', style: Theme.of(context).textTheme.headlineMedium),
         const SizedBox(height: 12),
         if (service.text.trim().isEmpty)
-          const Text('Pinterest account access is unavailable until an approved service is configured.'),
+          const Text(
+            'Pinterest account access is unavailable until an approved service is configured.',
+          ),
         Align(
           alignment: Alignment.centerLeft,
           child: TextButton(
-            onPressed: busy ? null : () => setState(() => showServiceSettings = !showServiceSettings),
-            child: Text(showServiceSettings ? 'Hide service settings' : 'Advanced service settings'),
+            onPressed: busy
+                ? null
+                : () => setState(
+                    () => showServiceSettings = !showServiceSettings,
+                  ),
+            child: Text(
+              showServiceSettings
+                  ? 'Hide service settings'
+                  : 'Advanced service settings',
+            ),
           ),
         ),
         if (showServiceSettings) ...[
@@ -504,9 +514,13 @@ class _AccountManagerState extends ConsumerState<AccountManager> {
             enabled: !busy,
             onChanged: (_) => setState(() {}),
             keyboardType: TextInputType.url,
-            decoration: const InputDecoration(labelText: 'Trusted authentication service HTTPS URL'),
+            decoration: const InputDecoration(
+              labelText: 'Trusted authentication service HTTPS URL',
+            ),
           ),
-          const Text('The service receives the authorization tokens for reading your profile, boards and Pins.'),
+          const Text(
+            'The service receives the authorization tokens for reading your profile, boards and Pins.',
+          ),
         ],
         if (service.text.trim().isNotEmpty)
           FilledButton.icon(
