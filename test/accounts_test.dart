@@ -180,6 +180,9 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
+    expect(find.byType(TextField), findsNothing);
+    await tester.tap(find.text('Advanced service settings'));
+    await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextField), 'http://127.0.0.1/auth');
     await tester.tap(find.text('Connect Pinterest account'));
     await tester.pumpAndSettle();

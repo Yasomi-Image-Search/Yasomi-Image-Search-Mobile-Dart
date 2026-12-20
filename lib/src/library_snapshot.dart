@@ -79,6 +79,14 @@ Json publicLibrarySnapshot(Json input) {
     }
     favorites.add(checkedLibraryRecord(row));
   }
+  final rawFavoriteKeys = input['favoriteKeys'];
+  if (rawFavoriteKeys != null &&
+      (rawFavoriteKeys is! List ||
+          rawFavoriteKeys.length > maxLibraryItems ||
+          rawFavoriteKeys.any((id) => id is! String || !identities.contains(id)))) {
+    throw const FormatException('Library contains invalid favorites');
+  }
+  final favoriteKeys = (rawFavoriteKeys as List?)?.cast<String>().toSet();
   final rawGroups = input['collections'] ?? <String, dynamic>{};
   if (rawGroups is! Map || rawGroups.length > maxLibraryCollections) {
     throw const FormatException('Library exceeds 500 collections');
@@ -123,6 +131,8 @@ Json publicLibrarySnapshot(Json input) {
   final snapshot = <String, dynamic>{
     'version': 1,
     'favorites': favorites,
+    if (favoriteKeys != null && favoriteKeys.length != identities.length)
+      'favoriteKeys': favoriteKeys.toList(),
     'collections': groups,
     'collectionCovers': covers,
     'preferences': validatedPreferences(preferences),

@@ -368,6 +368,7 @@ class _PrivateAccountImageState extends ConsumerState<PrivateAccountImage> {
 
 class _AccountManagerState extends ConsumerState<AccountManager> {
   final service = TextEditingController();
+  bool showServiceSettings = false;
   List<Json> identities = [];
   String? error;
   bool busy = false;
@@ -488,29 +489,31 @@ class _AccountManagerState extends ConsumerState<AccountManager> {
       children: [
         Text('Pinterest', style: Theme.of(context).textTheme.headlineMedium),
         const SizedBox(height: 12),
-        const Text(
-          'Connect through an approved Pinterest application using your system browser. The separately deployed authentication service holds the confidential application secret. Yasomi never asks for passwords or session cookies.',
-        ),
-        const SizedBox(height: 16),
-        TextField(
-          controller: service,
-          enabled: !busy,
-          keyboardType: TextInputType.url,
-          decoration: const InputDecoration(
-            labelText: 'Trusted authentication service',
-            hintText: 'https://auth.your-domain.example',
+        if (service.text.trim().isEmpty)
+          const Text('Pinterest account access is unavailable until an approved service is configured.'),
+        Align(
+          alignment: Alignment.centerLeft,
+          child: TextButton(
+            onPressed: busy ? null : () => setState(() => showServiceSettings = !showServiceSettings),
+            child: Text(showServiceSettings ? 'Hide service settings' : 'Advanced service settings'),
           ),
         ),
-        const SizedBox(height: 12),
-        const Text(
-          'Only connect to an authentication service you trust. It receives authorization tokens. Initial access is limited to reading your profile, boards and Pins.',
-        ),
-        const SizedBox(height: 16),
-        FilledButton.icon(
-          onPressed: busy ? null : connect,
-          icon: const Icon(Icons.open_in_browser),
-          label: const Text('Connect Pinterest account'),
-        ),
+        if (showServiceSettings) ...[
+          TextField(
+            controller: service,
+            enabled: !busy,
+            onChanged: (_) => setState(() {}),
+            keyboardType: TextInputType.url,
+            decoration: const InputDecoration(labelText: 'Trusted authentication service HTTPS URL'),
+          ),
+          const Text('The service receives the authorization tokens for reading your profile, boards and Pins.'),
+        ],
+        if (service.text.trim().isNotEmpty)
+          FilledButton.icon(
+            onPressed: busy ? null : connect,
+            icon: const Icon(Icons.open_in_browser),
+            label: const Text('Connect Pinterest account'),
+          ),
         if (busy) ...[
           const LinearProgressIndicator(),
           TextButton(

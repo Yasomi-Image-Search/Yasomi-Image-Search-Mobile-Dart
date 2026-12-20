@@ -138,7 +138,7 @@ extension _NativeWorkflowBenchmark on _YasomiAppState {
                 downloadError: () => storageError,
                 collection: (item) => addToCollection(context, item),
                 enqueue: (item) => queueDownload(item, engine),
-                saved: favorites.keys.toSet(),
+                saved: favoriteKeys.toSet(),
                 cardWidth: cardWidth,
               ),
             ),
@@ -266,11 +266,12 @@ extension _NativeWorkflowBenchmark on _YasomiAppState {
       final backup = await exportLibrary(destination: temporary);
       _updateBenchmarkState(() {
         favorites.clear();
+        favoriteKeys.clear();
         collections.clear();
         collectionCovers.clear();
       });
       await importLibrary(backup, engine: engine);
-      if (!favorites.containsKey(identity) ||
+      if (!isFavorite(first) ||
           collections['Live benchmark']?.contains(identity) != true ||
           collectionCovers['Live benchmark'] != identity) {
         throw StateError('Real backup restoration failed');

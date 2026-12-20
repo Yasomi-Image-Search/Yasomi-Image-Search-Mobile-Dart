@@ -451,6 +451,21 @@ void main() {
       expect(engine.calls.length, 2);
     },
   );
+  testWidgets('a fresh home submits a public search in the app', (tester) async {
+    final engine = FakeEngine();
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [engineProvider.overrideWithValue(engine)],
+        child: const YasomiApp(),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), 'moon');
+    await tester.testTextInput.receiveAction(TextInputAction.search);
+    await tester.pumpAndSettle();
+    expect(engine.calls, ['openverse:moon:1']);
+    expect(find.text('Openverse'), findsOneWidget);
+  });
   testWidgets('browser-only provider does not pretend to search', (
     tester,
   ) async {

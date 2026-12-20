@@ -139,6 +139,7 @@ class _YasomiAppState extends ConsumerState<YasomiApp> {
   int activeDownloadWorkers = 0;
   int? activeDownloadLimit;
   final Map<String, Json> favorites = {};
+  final Set<String> favoriteKeys = {};
   final Set<String> pinned = {};
   final Set<String> favoriteProviders = {};
   int searchConcurrency = 3;
@@ -238,6 +239,9 @@ class _YasomiAppState extends ConsumerState<YasomiApp> {
       final snapshot = publicLibrarySnapshot({
         'version': 1,
         'favorites': saved,
+        'favoriteKeys': loaded.getStringList('favoriteKeys')
+            ?.where(savedIds.contains)
+            .toList(),
         'collections': cleanGroups,
         'collectionCovers': cleanCovers,
         'preferences': settings,
@@ -327,6 +331,7 @@ class _YasomiAppState extends ConsumerState<YasomiApp> {
         'downloads': jsonEncode(downloads),
         'downloadDirectory': downloadDirectory,
         'favorites': (snapshot['favorites'] as List).map(jsonEncode).toList(),
+        'favoriteKeys': (snapshot['favoriteKeys'] as List?)?.cast<String>().toList(),
       });
       if (mounted && revision == _saveRevision) {
         setState(
@@ -346,12 +351,14 @@ class _YasomiAppState extends ConsumerState<YasomiApp> {
 
   Json librarySnapshot({
     Map<String, Json>? saved,
+    Set<String>? selectedFavorites,
     Map<String, Set<String>>? groups,
     Map<String, String>? covers,
     Json? settings,
   }) => publicLibrarySnapshot({
     'version': 1,
     'favorites': (saved ?? favorites).values.toList(),
+    'favoriteKeys': (selectedFavorites ?? favoriteKeys).toList(),
     'collections': (groups ?? collections).map(
       (name, ids) => MapEntry(name, ids.toList()),
     ),
@@ -367,6 +374,9 @@ class _YasomiAppState extends ConsumerState<YasomiApp> {
           (item) => MapEntry('${item['provider']}:${item['id']}', item),
         ),
       );
+    favoriteKeys
+      ..clear()
+      ..addAll((snapshot['favoriteKeys'] as List?)?.cast<String>() ?? favorites.keys);
     collections
       ..clear()
       ..addAll(
@@ -384,6 +394,7 @@ class _YasomiAppState extends ConsumerState<YasomiApp> {
       Map<String, Json>,
       Map<String, Set<String>>,
       Map<String, String>,
+      Set<String>,
     )
     change,
   ) {
@@ -393,9 +404,13 @@ class _YasomiAppState extends ConsumerState<YasomiApp> {
         (name, ids) => MapEntry(name, Set<String>.of(ids)),
       );
       final covers = Map<String, String>.of(collectionCovers);
-      change(saved, groups, covers);
+      final selectedFavorites = Set<String>.of(favoriteKeys);
+      change(saved, groups, covers, selectedFavorites);
+      final retained = {...selectedFavorites, ...groups.values.expand((ids) => ids)};
+      saved.removeWhere((key, _) => !retained.contains(key));
       final snapshot = librarySnapshot(
         saved: saved,
+        selectedFavorites: selectedFavorites,
         groups: groups,
         covers: covers,
       );
@@ -412,17 +427,13 @@ class _YasomiAppState extends ConsumerState<YasomiApp> {
   }
 
   bool isFavorite(Json item) =>
-      favorites.containsKey('${item['provider']}:${item['id']}');
+      favoriteKeys.contains('${item['provider']}:${item['id']}');
   void favorite(Json item) {
     final key = '${item['provider']}:${item['id']}';
-    changeLibrary((saved, groups, covers) {
-      if (saved.remove(key) != null) {
-        for (final members in groups.values) {
-          members.remove(key);
-        }
-        covers.removeWhere((_, identity) => identity == key);
-      } else {
-        saved[key] = checkedLibraryRecord(item);
+    changeLibrary((saved, groups, covers, selectedFavorites) {
+      if (!selectedFavorites.remove(key)) {
+        saved[key] = mergeLibraryRecord(saved[key], item);
+        selectedFavorites.add(key);
       }
     });
   }
@@ -684,7 +695,7 @@ class _YasomiAppState extends ConsumerState<YasomiApp> {
       return;
     }
     final key = '${item['provider']}:${item['id']}';
-    changeLibrary((saved, groups, covers) {
+    changeLibrary((saved, groups, covers, _) {
       saved[key] = mergeLibraryRecord(saved[key], item);
       groups.putIfAbsent(chosen, () => {}).add(key);
     });
@@ -946,6 +957,13 @@ class _YasomiAppState extends ConsumerState<YasomiApp> {
       incoming[key] = record;
     }
     final rawGroups = backup['collections'] ?? <String, dynamic>{};
+    final incomingFavoriteKeys = backup['favoriteKeys'];
+    if (incomingFavoriteKeys != null &&
+        (incomingFavoriteKeys is! List ||
+            incomingFavoriteKeys.length > maxLibraryItems ||
+            incomingFavoriteKeys.any((key) => key is! String || !incoming.containsKey(key)))) {
+      throw const FormatException('Invalid favorites in backup');
+    }
     final rawCovers = backup['collectionCovers'] ?? <String, dynamic>{};
     final rawSettings = backup['preferences'] ?? publicPreferences;
     if (rawGroups is! Json || rawCovers is! Json || rawSettings is! Json) {
@@ -977,6 +995,10 @@ class _YasomiAppState extends ConsumerState<YasomiApp> {
       }
       return librarySnapshot(
         saved: saved,
+        selectedFavorites: {
+          ...favoriteKeys,
+          ...((incomingFavoriteKeys as List?)?.cast<String>() ?? incoming.keys),
+        },
         groups: groups,
         covers: covers,
         settings: rawSettings,
@@ -1143,6 +1165,7 @@ class _Home extends ConsumerStatefulWidget {
 
 class _HomeState extends ConsumerState<_Home> {
   int destination = 0;
+  final homeQuery = TextEditingController();
   bool showExternalSources = false;
   bool updateBusy = false;
   bool prereleaseUpdates = false;
@@ -1218,7 +1241,13 @@ class _HomeState extends ConsumerState<_Home> {
     );
   }
 
-  void open(List<Json> providers, String title) {
+  @override
+  void dispose() {
+    homeQuery.dispose();
+    super.dispose();
+  }
+
+  void open(List<Json> providers, String title, {String initialQuery = ''}) {
     if (providers.length == 1) {
       widget.state.recordProvider(providers.single['id']);
     }
@@ -1230,6 +1259,7 @@ class _HomeState extends ConsumerState<_Home> {
             providers: providers,
             title: title,
             state: widget.state,
+            initialQuery: initialQuery,
           ),
         ),
       ),
@@ -1350,7 +1380,7 @@ class _HomeState extends ConsumerState<_Home> {
           SwitchListTile(
             title: const Text('Safe-only search'),
             subtitle: const Text(
-              'Unknown and sensitive ratings are hidden when enabled',
+              'Turning this off allows unrated and mature results across sources',
             ),
             value: widget.state.safeOnly,
             onChanged: (v) {
@@ -1492,7 +1522,7 @@ class _HomeState extends ConsumerState<_Home> {
             onTap: () => showLicensePage(
               context: context,
               applicationName: 'Yasomi Image Search',
-              applicationVersion: '0.1.0 development',
+              applicationVersion: '0.1.1',
               applicationLegalese: 'GPL-3.0-or-later. Full native/runtime notices accompany qualified packages.',
             ),
           ),
@@ -1653,7 +1683,7 @@ class _HomeState extends ConsumerState<_Home> {
           SwitchListTile(
             title: const Text('Private search'),
             subtitle: const Text(
-              'Prevent future queries from entering local history',
+              'Keep new queries out of local history. Search terms still go to the sources you select.',
             ),
             value: widget.state.privateSearch,
             onChanged: (value) {
@@ -1805,7 +1835,7 @@ class _HomeState extends ConsumerState<_Home> {
                 builder: (c) => AlertDialog(
                   title: const Text('Clear all favorites?'),
                   content: const Text(
-                    'This removes saved metadata from this device.',
+                    'Images in collections and downloaded files are kept.',
                   ),
                   actions: [
                     TextButton(
@@ -1820,12 +1850,8 @@ class _HomeState extends ConsumerState<_Home> {
                 ),
               );
               if (yes == true) {
-                widget.state.changeLibrary((saved, groups, covers) {
-                  saved.clear();
-                  for (final members in groups.values) {
-                    members.clear();
-                  }
-                  covers.clear();
+                widget.state.changeLibrary((saved, groups, covers, selectedFavorites) {
+                  selectedFavorites.clear();
                 });
               }
             },
@@ -1907,7 +1933,7 @@ class _HomeState extends ConsumerState<_Home> {
           ),
           const AboutListTile(
             applicationName: 'Yasomi Image Search',
-            applicationVersion: '0.1.0 development',
+            applicationVersion: '0.1.1',
             applicationLegalese:
                 'GPL-3.0-or-later. Artwork belongs to its creators.',
           ),
@@ -1965,6 +1991,15 @@ class _HomeState extends ConsumerState<_Home> {
                 final recent = searchable
                     .where((p) => p['id'] == widget.state.lastProvider)
                     .firstOrNull;
+                final homeSource = searchable
+                    .where((p) => p['id'] == 'openverse')
+                    .firstOrNull ?? searchable.firstOrNull;
+                void searchFromHome() {
+                  final source = homeSource;
+                  final query = homeQuery.text.trim();
+                  if (source == null || query.isEmpty) return;
+                  open([source], source['name'] as String, initialQuery: query);
+                }
                 return CustomScrollView(
                   slivers: [
                     SliverPadding(
@@ -1977,13 +2012,21 @@ class _HomeState extends ConsumerState<_Home> {
                                 ?.copyWith(fontWeight: FontWeight.w600),
                           ),
                           const SizedBox(height: 12),
-                          const Text(
-                            'Choose a source to search here, without an account.',
-                            style: TextStyle(
-                              color: Color(0xFFA1A1AA),
-                              fontSize: 17,
+                          if (homeSource != null)
+                            TextField(
+                              controller: homeQuery,
+                              textInputAction: TextInputAction.search,
+                              onSubmitted: (_) => searchFromHome(),
+                              decoration: InputDecoration(
+                                labelText: 'Search ${homeSource['name']}',
+                                prefixIcon: const Icon(Icons.search),
+                                suffixIcon: IconButton(
+                                  tooltip: 'Search from Home',
+                                  onPressed: searchFromHome,
+                                  icon: const Icon(Icons.arrow_forward),
+                                ),
+                              ),
                             ),
-                          ),
                           const SizedBox(height: 24),
                           if (recent != null)
                             Card(
@@ -2129,7 +2172,9 @@ class _HomeState extends ConsumerState<_Home> {
                                       ),
                                       Text(
                                         p['search'] == true
-                                            ? 'Search in Yasomi'
+                                            ? p['unrated_archive'] == true && widget.state.safeOnly
+                                                ? 'Unrated results · review before searching'
+                                                : 'Search in Yasomi'
                                             : 'Website only · ${p['status']}',
                                         maxLines: 1,
                                         overflow: TextOverflow.ellipsis,
@@ -2210,15 +2255,22 @@ class _SearchPage extends ConsumerStatefulWidget {
     required this.providers,
     required this.title,
     required this.state,
+    required this.initialQuery,
   });
   final List<Json> providers;
   final String title;
   final _YasomiAppState state;
+  final String initialQuery;
   @override
   ConsumerState<_SearchPage> createState() => _SearchPageState();
 }
 
 class _SearchPageState extends ConsumerState<_SearchPage> {
+  Set<String> get unratedArchives => widget.providers
+      .where((p) => p['unrated_archive'] == true)
+      .map((p) => p['id'] as String)
+      .toSet();
+  bool includeUnratedArchives = false;
   final query = TextEditingController();
   List<String> get suggestions => localHistorySuggestions(
     widget.state.queryHistory,
@@ -2276,6 +2328,7 @@ class _SearchPageState extends ConsumerState<_SearchPage> {
   late Engine engine;
   final Set<String> activeRequests = {};
   bool loading = false;
+  bool submitted = false;
   int generation = 0;
   Future<void> refreshPresentation(int searchGeneration) async {
     final update = ++presentationGeneration;
@@ -2344,6 +2397,7 @@ class _SearchPageState extends ConsumerState<_SearchPage> {
       fetchedRecords = 0;
       releasedRecords = 0;
       loading = false;
+      submitted = false;
     });
   }
 
@@ -2455,6 +2509,12 @@ class _SearchPageState extends ConsumerState<_SearchPage> {
         .where((p) => p['search'] == true)
         .map((p) => p['id'] as String)
         .toSet();
+    if (widget.initialQuery.isNotEmpty) {
+      query.text = widget.initialQuery;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) unawaited(search());
+      });
+    }
   }
 
   @override
@@ -2472,11 +2532,18 @@ class _SearchPageState extends ConsumerState<_SearchPage> {
       return;
     }
     if (query.text.trim().isEmpty || selected.isEmpty) return;
+    final safeOnly = widget.state.safeOnly;
+    final archives = unratedArchives;
+    final requested = selected
+        .where(
+          (id) => !safeOnly || includeUnratedArchives || !archives.contains(id),
+        )
+        .toSet();
+    if (requested.isEmpty) return;
+    submitted = true;
     cancelRequests();
     final id = ++generation;
     final text = query.text.trim();
-    final requested = Set<String>.of(selected);
-    final safeOnly = widget.state.safeOnly;
     final excludedTags = List<String>.of(widget.state.blockedTags);
     final timeout = Duration(seconds: widget.state.searchTimeoutSeconds);
     final concurrency = widget.state.searchConcurrency;
@@ -2494,7 +2561,7 @@ class _SearchPageState extends ConsumerState<_SearchPage> {
         releasedRecords = 0;
       }
     });
-    final queue = (retry == null ? selected.toList() : [retry])
+    final queue = (retry == null ? requested.toList() : [retry])
         .where(
           (p) => !more || (next.containsKey(p) && !failedPages.containsKey(p)),
         )
@@ -2515,7 +2582,8 @@ class _SearchPageState extends ConsumerState<_SearchPage> {
                 text,
                 provider,
                 requestedPage,
-                safeOnly: safeOnly,
+                safeOnly: safeOnly &&
+                    !(includeUnratedArchives && archives.contains(provider)),
                 excludedTags: excludedTags,
                 requestId: requestId,
               )
@@ -2598,6 +2666,7 @@ class _SearchPageState extends ConsumerState<_SearchPage> {
                 cancelRequests();
                 setState(() {
                   loading = false;
+                  submitted = false;
                   items.clear();
                   rendered.clear();
                   errors.clear();
@@ -2781,12 +2850,23 @@ class _SearchPageState extends ConsumerState<_SearchPage> {
                   child: Text(
                     widget.state.safeOnly
                         ? 'Safe-only · unrated content hidden'
-                        : 'Unrated content enabled',
+                        : 'Unrated and mature results allowed',
                     style: Theme.of(context).textTheme.bodySmall,
                   ),
                 ),
               ],
             ),
+          ),
+        if (widget.state.safeOnly && selected.any(unratedArchives.contains))
+          CheckboxListTile(
+            dense: true,
+            title: const Text('Include unrated archive results'),
+            value: includeUnratedArchives,
+            onChanged: (enabled) {
+              if (enabled == null) return;
+              includeUnratedArchives = enabled;
+              chooseSources(selected);
+            },
           ),
         if (supportsSearch && selected.isEmpty)
           const Expanded(
@@ -2848,7 +2928,11 @@ class _SearchPageState extends ConsumerState<_SearchPage> {
                     child: Text(
                       loading
                           ? 'Searching your selected providers…'
-                          : 'A new perspective starts with a search.',
+                          : submitted
+                          ? errors.isNotEmpty
+                                ? 'Retry the source above or choose another source.'
+                                : 'No results. Try a different query or source.'
+                          : 'Submit a search to find images.',
                     ),
                   )
                 : NotificationListener<ScrollNotification>(
@@ -2877,7 +2961,7 @@ class _SearchPageState extends ConsumerState<_SearchPage> {
                               widget.state.favorite(item);
                               setState(() {});
                             },
-                            saved: widget.state.favorites.keys.toSet(),
+                            saved: widget.state.favoriteKeys.toSet(),
                             isSaved: widget.state.isFavorite,
                             favoriteError: () => widget.state.storageError,
                             downloadError: () => widget.state.storageError,
@@ -3805,7 +3889,7 @@ class _LibraryItemsPageState extends State<_LibraryItemsPage> {
   @override
   Widget build(BuildContext context) {
     final keys = widget.name == null
-        ? widget.state.favorites.keys.toSet()
+        ? widget.state.favoriteKeys
         : widget.state.collections[widget.name] ?? <String>{};
     final items = keys
         .map((k) => widget.state.favorites[k])
@@ -3834,7 +3918,7 @@ class _LibraryItemsPageState extends State<_LibraryItemsPage> {
             items: items,
             cardWidth: widget.state.cardWidth,
             animatePreviews: widget.state.animatePreviews,
-            saved: widget.state.favorites.keys.toSet(),
+            saved: widget.state.favoriteKeys.toSet(),
             isSaved: widget.state.isFavorite,
             favoriteError: () => widget.state.storageError,
             downloadError: () => widget.state.storageError,
@@ -3890,7 +3974,7 @@ class _CollectionsPageState extends State<_CollectionsPage> {
                 'New collection',
               );
               if (name != null && name.isNotEmpty && mounted) {
-                widget.state.changeLibrary((saved, groups, covers) {
+                widget.state.changeLibrary((saved, groups, covers, _) {
                   groups.putIfAbsent(name, () => {});
                 });
                 setState(() {});
@@ -3999,7 +4083,7 @@ class _CollectionsPageState extends State<_CollectionsPage> {
                   if (chosen != null &&
                       mounted &&
                       entry.value.contains(chosen)) {
-                    widget.state.changeLibrary((saved, groups, covers) {
+                    widget.state.changeLibrary((saved, groups, covers, _) {
                       covers[entry.key] = chosen;
                     });
                     setState(() {});
@@ -4016,7 +4100,7 @@ class _CollectionsPageState extends State<_CollectionsPage> {
                       name.isNotEmpty &&
                       !widget.state.collections.containsKey(name) &&
                       mounted) {
-                    widget.state.changeLibrary((saved, groups, covers) {
+                    widget.state.changeLibrary((saved, groups, covers, _) {
                       groups[name] = groups.remove(entry.key)!;
                       final cover = covers.remove(entry.key);
                       if (cover != null) {
@@ -4048,7 +4132,7 @@ class _CollectionsPageState extends State<_CollectionsPage> {
                     ),
                   );
                   if (yes == true && mounted) {
-                    widget.state.changeLibrary((saved, groups, covers) {
+                    widget.state.changeLibrary((saved, groups, covers, _) {
                       groups.remove(entry.key);
                       covers.remove(entry.key);
                     });

@@ -142,9 +142,25 @@ void main() {
       expect(jsonEncode(state.librarySnapshot()), before);
       state.favorite(media('0'));
       await tester.pumpAndSettle();
-      expect((state.favorites as Map).containsKey('artic:0'), isFalse);
-      expect((state.collections as Map)['Gallery'], isEmpty);
-      expect(state.collectionCovers, isEmpty);
+      expect(state.isFavorite(media('0')), isFalse);
+      expect((state.favorites as Map).containsKey('artic:0'), isTrue);
+      expect((state.collections as Map)['Gallery'], {'artic:0'});
+      expect(state.collectionCovers, {'Gallery': 'artic:0'});
+      final withoutFavorite = await state.save() as bool;
+      expect(withoutFavorite, isTrue);
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pumpAndSettle();
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [engineProvider.overrideWithValue(engine)],
+          child: const YasomiApp(),
+        ),
+      );
+      await tester.pumpAndSettle();
+      state = tester.state(find.byType(YasomiApp));
+      expect(state.isFavorite(media('0')), isFalse);
+      expect((state.collections as Map)['Gallery'], {'artic:0'});
+      expect(state.collectionCovers, {'Gallery': 'artic:0'});
     },
   );
 }

@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:integration_test/integration_test.dart';
@@ -21,6 +22,21 @@ void main() {
       final initialize = Stopwatch()..start();
       await NativeEngine.initialize();
       initialize.stop();
+      await tester.pumpWidget(const ProviderScope(child: YasomiApp()));
+      await tester.pumpAndSettle();
+      expect(find.text('Search images'), findsOneWidget);
+      await tester.enterText(find.byType(EditableText), 'moon');
+      await tester.tap(find.byTooltip('Search from Home'));
+      final deadline = DateTime.now().add(const Duration(seconds: 45));
+      while (find.byType(MediaGrid).evaluate().isEmpty &&
+          DateTime.now().isBefore(deadline)) {
+        await tester.pump(const Duration(milliseconds: 150));
+      }
+      expect(find.byType(MediaGrid), findsOneWidget,
+          reason: 'Opening the app and submitting its real search form must show results');
+      expect(find.text('Openverse'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pumpAndSettle();
       final root = Platform.isAndroid
           ? Directory(
               '${(await getApplicationDocumentsDirectory()).path}/workflow',
