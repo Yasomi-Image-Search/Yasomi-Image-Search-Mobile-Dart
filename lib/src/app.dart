@@ -651,23 +651,40 @@ class _YasomiAppState extends ConsumerState<YasomiApp> {
     BuildContext context,
     String title, {
     String initial = '',
+    String? Function(String)? validate,
   }) async {
     final editor = TextEditingController(text: initial);
+    String? problem;
     final result = await showDialog<String>(
       context: context,
-      builder: (c) => AlertDialog(
-        title: Text(title),
-        content: TextField(controller: editor, autofocus: true, maxLength: 512),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(c),
-            child: const Text('Cancel'),
+      builder: (c) => StatefulBuilder(
+        builder: (c, setDialogState) => AlertDialog(
+          title: Text(title),
+          content: TextField(
+            controller: editor,
+            autofocus: true,
+            maxLength: 512,
+            decoration: InputDecoration(errorText: problem, errorMaxLines: 3),
           ),
-          FilledButton(
-            onPressed: () => Navigator.pop(c, editor.text.trim()),
-            child: const Text('Save'),
-          ),
-        ],
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(c),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () {
+                final value = editor.text.trim();
+                final invalid = validate?.call(value);
+                if (invalid == null) {
+                  Navigator.pop(c, value);
+                } else {
+                  setDialogState(() => problem = invalid);
+                }
+              },
+              child: const Text('Save'),
+            ),
+          ],
+        ),
       ),
     );
     // Let the route finish its transition before releasing the text controller.
@@ -675,6 +692,21 @@ class _YasomiAppState extends ConsumerState<YasomiApp> {
     editor.dispose();
     return result;
   }
+
+  String? collectionNameProblem(String name) =>
+      name.isEmpty || name.length > 120 ? 'Use 1 to 120 characters.' : null;
+
+  String? newCollectionNameProblem(String name) => collections.containsKey(name)
+      ? 'A collection with this name already exists.'
+      : collectionNameProblem(name);
+
+  static String? Function(String) wholeNumber(int minimum, int maximum) =>
+      (value) {
+        final number = int.tryParse(value);
+        return number == null || number < minimum || number > maximum
+            ? 'Enter a whole number from $minimum to $maximum.'
+            : null;
+      };
 
   Future<void> addToCollection(BuildContext context, Json item) async {
     final name = await showDialog<String>(
@@ -697,7 +729,11 @@ class _YasomiAppState extends ConsumerState<YasomiApp> {
     );
     if (name == null || !context.mounted) return;
     final chosen = name.isEmpty
-        ? await askText(context, 'New collection')
+        ? await askText(
+            context,
+            'New collection',
+            validate: collectionNameProblem,
+          )
         : name;
     if (chosen == null || chosen.isEmpty || chosen.length > 120 || !mounted) {
       return;
@@ -1408,6 +1444,10 @@ class _HomeState extends ConsumerState<_Home> {
                 'Accent color (#RRGGBB)',
                 initial:
                     '#${widget.state.accent.toARGB32().toRadixString(16).substring(2)}',
+                validate: (value) =>
+                    RegExp(r'^#[a-fA-F0-9]{6}$').hasMatch(value)
+                    ? null
+                    : 'Use #RRGGBB, for example #A78BFA.',
               );
               if (color != null &&
                   RegExp(r'^#[a-fA-F0-9]{6}$').hasMatch(color)) {
@@ -1490,6 +1530,7 @@ class _HomeState extends ConsumerState<_Home> {
                 context,
                 'Search deadline (5–120 seconds)',
                 initial: '${widget.state.searchTimeoutSeconds}',
+                validate: _YasomiAppState.wholeNumber(5, 120),
               );
               final seconds = int.tryParse(entered ?? '');
               if (seconds == null || seconds < 5 || seconds > 120) return;
@@ -1603,6 +1644,7 @@ class _HomeState extends ConsumerState<_Home> {
                 context,
                 'Cache budget in MiB (0–512)',
                 initial: '${widget.state.cacheMiB}',
+                validate: _YasomiAppState.wholeNumber(0, 512),
               );
               final budget = int.tryParse(entered ?? '');
               if (budget == null || budget < 0 || budget > 512) return;
@@ -1617,6 +1659,7 @@ class _HomeState extends ConsumerState<_Home> {
                 context,
                 'Cache lifetime in seconds (0–86400)',
                 initial: '${widget.state.cacheTTL}',
+                validate: _YasomiAppState.wholeNumber(0, 86400),
               );
               final ttl = int.tryParse(entered ?? '');
               if (ttl == null || ttl < 0 || ttl > 86400) return;
@@ -2692,6 +2735,8 @@ class _SearchPageState extends ConsumerState<_SearchPage> {
                   errors.clear();
                   next.clear();
                   failedPages.clear();
+                  fetchedRecords = 0;
+                  releasedRecords = 0;
                 });
               },
               textInputAction: TextInputAction.search,
@@ -2901,12 +2946,29 @@ class _SearchPageState extends ConsumerState<_SearchPage> {
                   Text('${widget.title} search is unavailable in Yasomi.'),
                   const SizedBox(height: 12),
                   FilledButton.icon(
-                    onPressed: () {
+                    onPressed: () async {
                       final uri = publicHttps(
                         widget.providers.firstOrNull?['homepage'] as String?,
                       );
+                      var opened = false;
                       if (uri != null) {
-                        launchUrl(uri, mode: LaunchMode.externalApplication);
+                        try {
+                          opened = await launchUrl(
+                            uri,
+                            mode: LaunchMode.externalApplication,
+                          );
+                        } on Exception {
+                          opened = false;
+                        }
+                      }
+                      if (!opened && context.mounted) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(
+                            content: Text(
+                              'Could not open the website in your browser.',
+                            ),
+                          ),
+                        );
                       }
                     },
                     icon: const Icon(Icons.open_in_new),
@@ -2951,7 +3013,13 @@ class _SearchPageState extends ConsumerState<_SearchPage> {
                           : submitted
                           ? errors.isNotEmpty
                                 ? 'Retry the source above or choose another source.'
+                                : widget.state.safeOnly
+                                ? 'No results passed Safe Search. Try a different query or source.'
                                 : 'No results. Try a different query or source.'
+                          : widget.state.safeOnly &&
+                                !includeUnratedArchives &&
+                                selected.every(unratedArchives.contains)
+                          ? 'The selected sources do not supply ratings. Turn on "Include unrated archive results" to search them.'
                           : 'Submit a search to find images.',
                     ),
                   )
@@ -3017,6 +3085,7 @@ class _SearchPageState extends ConsumerState<_SearchPage> {
 class MediaGrid extends StatelessWidget {
   const MediaGrid({
     super.key,
+    this.emptyText = 'Your saved inspirations will appear here.',
     required this.items,
     required this.favorite,
     required this.saved,
@@ -3032,6 +3101,7 @@ class MediaGrid extends StatelessWidget {
     this.previewSampling,
     this.filtersActive = false,
   });
+  final String emptyText;
   final List<Json> items;
   final void Function(Json) favorite;
   final bool Function(Json)? isSaved;
@@ -3293,7 +3363,7 @@ class MediaGrid extends StatelessWidget {
       );
     }
     return items.isEmpty
-        ? const Center(child: Text('Your saved inspirations will appear here.'))
+        ? Center(child: Text(emptyText))
         : LayoutBuilder(
             builder: (context, constraints) => MasonryGridView.builder(
               padding: const EdgeInsets.all(16),
@@ -3935,6 +4005,9 @@ class _LibraryItemsPageState extends State<_LibraryItemsPage> {
         ),
         Expanded(
           child: MediaGrid(
+            emptyText: query.isEmpty
+                ? 'Your saved inspirations will appear here.'
+                : 'No saved images match this search.',
             items: items,
             cardWidth: widget.state.cardWidth,
             animatePreviews: widget.state.animatePreviews,
@@ -3992,6 +4065,7 @@ class _CollectionsPageState extends State<_CollectionsPage> {
               final name = await widget.state.askText(
                 context,
                 'New collection',
+                validate: widget.state.newCollectionNameProblem,
               );
               if (name != null && name.isNotEmpty && mounted) {
                 widget.state.changeLibrary((saved, groups, covers, _) {
@@ -4115,6 +4189,9 @@ class _CollectionsPageState extends State<_CollectionsPage> {
                     context,
                     'Rename collection',
                     initial: entry.key,
+                    validate: (name) => name == entry.key
+                        ? null
+                        : widget.state.newCollectionNameProblem(name),
                   );
                   if (name != null &&
                       name.isNotEmpty &&
@@ -4294,7 +4371,10 @@ class _DownloadsPageState extends State<_DownloadsPage> {
                     ].contains(job['status']))
                       TextButton(
                         onPressed: () {
-                          widget.state.setState(() => job['status'] = 'Queued');
+                          widget.state.setState(() {
+                            job['status'] = 'Queued';
+                            job.remove('error');
+                          });
                           setState(() {});
                           widget.state.runDownloads(widget.engine);
                         },

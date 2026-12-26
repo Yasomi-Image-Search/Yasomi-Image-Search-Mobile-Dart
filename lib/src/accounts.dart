@@ -430,9 +430,10 @@ class _AccountManagerState extends ConsumerState<AccountManager> {
     String? ownTransaction;
     try {
       final start = await backend.begin(endpoint.toString());
+      // Own it before the early return so a cancelled sign-in is released below.
+      ownTransaction = start['transaction'] as String;
       if (!mounted || id != generation) return;
-      transaction = start['transaction'] as String;
-      ownTransaction = transaction;
+      transaction = ownTransaction;
       final auth = publicHttps(start['authorization_url'] as String?);
       if (auth == null ||
           auth.host != 'www.pinterest.com' ||
