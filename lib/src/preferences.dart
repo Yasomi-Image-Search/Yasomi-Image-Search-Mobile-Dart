@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'engine.dart';
 import 'download_names.dart';
 
@@ -76,9 +78,10 @@ Json validatedPreferences(Json input) {
   if (tags is List) {
     result['blockedTags'] = tags
         .whereType<String>()
-        .where((s) => s.isNotEmpty && s.length <= 128)
-        .take(256)
+        // The Engine rejects every search above 100 tags or 128 bytes per tag.
+        .where((s) => s.isNotEmpty && utf8.encode(s).length <= 128)
         .toSet()
+        .take(100)
         .toList();
   }
   final pattern = input['filenameTemplate'];

@@ -40,6 +40,12 @@ void main() {
       '{provider}-{id}',
     );
   });
+  test('blocked tags stay within the Engine request limits', () {
+    List<Object?> tags(List<String> input) =>
+        validatedPreferences({'blockedTags': input})['blockedTags'] as List;
+    expect(tags(['ok', '浮' * 43]), ['ok']);
+    expect(tags(List.generate(150, (n) => 'tag$n')), hasLength(100));
+  });
   test('preference backups accept only bounded nonsensitive settings', () {
     final restored = validatedPreferences({
       'privateSearch': false,
