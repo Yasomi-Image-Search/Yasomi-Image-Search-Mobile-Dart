@@ -575,6 +575,21 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Astronomy'), findsOneWidget);
       expect(find.text('Space'), findsNothing);
+      await tester.tap(find.text('New'));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.descendant(
+          of: find.byType(AlertDialog),
+          matching: find.byType(TextField),
+        ),
+        'Astronomy',
+      );
+      await tester.tap(find.text('Save'));
+      await tester.pumpAndSettle();
+      expect(
+        find.text('A collection with this name already exists.'),
+        findsOneWidget,
+      );
     },
   );
   testWidgets('rapid query changes discard stale responses', (tester) async {
