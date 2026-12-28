@@ -2242,7 +2242,7 @@ class _HomeState extends ConsumerState<_Home> {
                                                   ? 'Unrated results · review before searching'
                                                   : 'Search in Yasomi'
                                             : p['id'] == 'pinterest'
-                                            ? 'Search opens in your browser'
+                                            ? 'Search opens inside Yasomi'
                                             : 'Website only · ${p['status']}',
                                         maxLines: 1,
                                         overflow: TextOverflow.ellipsis,
