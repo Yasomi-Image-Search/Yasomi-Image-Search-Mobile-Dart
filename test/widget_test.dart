@@ -491,7 +491,17 @@ void main() {
     expect(engine.calls, before);
     expect(find.text('Submit a search to find images.'), findsOneWidget);
   });
-  testWidgets('browser-only provider does not pretend to search', (
+  test('Pinterest searches open its results page', () {
+    Uri? open(String id, String query) =>
+        websiteUri({'id': id, 'homepage': 'https://www.pinterest.com'}, query);
+    expect(
+      open('pinterest', ' blue moon&x=1 ').toString(),
+      'https://www.pinterest.com/search/pins/?q=blue+moon%26x%3D1',
+    );
+    expect(open('pinterest', ' ').toString(), 'https://www.pinterest.com');
+    expect(open('tumblr', 'moon').toString(), 'https://www.pinterest.com');
+  });
+  testWidgets('Pinterest is listed and hands searches to the browser', (
     tester,
   ) async {
     await tester.pumpWidget(
@@ -501,9 +511,6 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    expect(find.text('Pinterest'), findsNothing);
-    await tester.tap(find.textContaining('Show website-only sources'));
-    await tester.pumpAndSettle();
     final pinterest = find.text('Pinterest').hitTestable();
     await tester.scrollUntilVisible(
       pinterest,
@@ -512,8 +519,8 @@ void main() {
     );
     await tester.tap(pinterest);
     await tester.pumpAndSettle();
-    expect(find.text('Open Pinterest website'), findsOneWidget);
-    expect(find.byType(TextField), findsNothing);
+    expect(find.text('Search Pinterest'), findsOneWidget);
+    expect(find.byType(TextField), findsOneWidget);
   });
   testWidgets('performance setting persists', (tester) async {
     await tester.pumpWidget(

@@ -202,7 +202,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Hybrid Search'), findsOneWidget);
       await capture(screenshot, 'home');
-      expect(find.text('Pinterest'), findsNothing);
+      expect(find.text('Tumblr'), findsNothing);
       await tester.tap(find.textContaining('Show website-only sources'));
       await tester.pumpAndSettle();
       final pinterest = find.text('Pinterest').hitTestable();
@@ -213,8 +213,8 @@ void main() {
       );
       await tester.tap(pinterest);
       await tester.pumpAndSettle();
-      expect(find.text('Open Pinterest website'), findsOneWidget);
-      expect(find.byType(EditableText), findsNothing);
+      expect(find.text('Search Pinterest'), findsOneWidget);
+      expect(find.byType(EditableText), findsOneWidget);
       await tester.pageBack();
       await tester.pumpAndSettle();
       await tester.tap(find.text('Collections'));
