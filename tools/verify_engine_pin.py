@@ -4,7 +4,7 @@ from pathlib import Path
 import subprocess
 import tomllib
 
-revision = "38a4dd5ef2a813c6e1de34aff322e43af3c6c826"
+revision = "83c80d522f3bfb0e02b726d2951d279c603411a6"
 repository = "https://github.com/Yasomi-Image-Search/Yasomi-Image-Search-Engine.git"
 before_text = subprocess.check_output(["git", "show", "HEAD:rust/Cargo.lock"], text=True)
 after_text = Path("rust/Cargo.lock").read_text()

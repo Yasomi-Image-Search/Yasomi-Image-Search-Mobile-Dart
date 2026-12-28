@@ -419,6 +419,15 @@ class NativeEngine implements Engine {
       jsonDecode(await native.downloadProgress(jobId: jobId)) as Json;
 }
 
+/// Pinterest has no accountless search API, so its own results page opens instead.
+Uri? websiteUri(Json provider, String query) {
+  final uri = publicHttps(provider['homepage'] as String?);
+  final text = query.trim();
+  return provider['id'] == 'pinterest' && text.isNotEmpty
+      ? uri?.replace(path: '/search/pins/', queryParameters: {'q': text})
+      : uri;
+}
+
 Uri? publicHttps(String? value) {
   final raw = value ?? '';
   if (raw.isEmpty || raw.length > 16 * 1024) return null;

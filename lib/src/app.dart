@@ -28,6 +28,7 @@ import 'local_search.dart';
 import 'preference_writer.dart';
 import 'content_reporting.dart';
 import 'ui_motion.dart';
+import 'website_page.dart';
 import 'download_exports.dart';
 
 part 'benchmark.dart';
@@ -2044,7 +2045,10 @@ class _HomeState extends ConsumerState<_Home> {
                 final external = sorted.where((p) => p['search'] != true);
                 final displayed = [
                   ...searchable,
-                  if (showExternalSources) ...external,
+                  if (showExternalSources)
+                    ...external
+                  else
+                    ...external.where((p) => p['id'] == 'pinterest'),
                 ];
                 final recent = searchable
                     .where((p) => p['id'] == widget.state.lastProvider)
@@ -2237,6 +2241,8 @@ class _HomeState extends ConsumerState<_Home> {
                                                       widget.state.safeOnly
                                                   ? 'Unrated results · review before searching'
                                                   : 'Search in Yasomi'
+                                            : p['id'] == 'pinterest'
+                                            ? 'Search opens in your browser'
                                             : 'Website only · ${p['status']}',
                                         maxLines: 1,
                                         overflow: TextOverflow.ellipsis,
@@ -2713,11 +2719,56 @@ class _SearchPageState extends ConsumerState<_SearchPage> {
     activeRequests.clear();
   }
 
+  bool get searchesOnPinterest =>
+      widget.providers.firstOrNull?['id'] == 'pinterest';
+
+  Future<void> openWebsite() async {
+    final provider = widget.providers.firstOrNull;
+    final uri = provider == null ? null : websiteUri(provider, query.text);
+    if (uri != null && searchesOnPinterest && await canShowWebsite()) {
+      if (!mounted) return;
+      await Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (_) => WebsitePage(title: widget.title, uri: uri),
+        ),
+      );
+      return;
+    }
+    var opened = false;
+    if (uri != null) {
+      try {
+        opened = await launchUrl(uri, mode: LaunchMode.externalApplication);
+      } on Exception {
+        opened = false;
+      }
+    }
+    if (!opened && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Could not open the website in your browser.'),
+        ),
+      );
+    }
+  }
+
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(title: Text(widget.title)),
     body: Column(
       children: [
+        if (!supportsSearch && searchesOnPinterest)
+          Padding(
+            padding: const EdgeInsets.all(16),
+            child: TextField(
+              controller: query,
+              textInputAction: TextInputAction.search,
+              onSubmitted: (_) => openWebsite(),
+              decoration: const InputDecoration(
+                hintText: 'Search Pinterest…',
+                prefixIcon: Icon(Icons.search),
+              ),
+            ),
+          ),
         if (supportsSearch)
           Padding(
             padding: const EdgeInsets.all(16),
@@ -2943,36 +2994,28 @@ class _SearchPageState extends ConsumerState<_SearchPage> {
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Text('${widget.title} search is unavailable in Yasomi.'),
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 24),
+                    child: Text(
+                      searchesOnPinterest
+                          ? "${showsWebsitesInApp ? "Results show on Pinterest's own page inside Yasomi" : 'Results open in your browser'}; no Yasomi account setup is needed. Yasomi's Safe Search and blocked tags do not apply on Pinterest."
+                          : '${widget.title} search is unavailable in Yasomi.',
+                      textAlign: TextAlign.center,
+                    ),
+                  ),
                   const SizedBox(height: 12),
                   FilledButton.icon(
-                    onPressed: () async {
-                      final uri = publicHttps(
-                        widget.providers.firstOrNull?['homepage'] as String?,
-                      );
-                      var opened = false;
-                      if (uri != null) {
-                        try {
-                          opened = await launchUrl(
-                            uri,
-                            mode: LaunchMode.externalApplication,
-                          );
-                        } on Exception {
-                          opened = false;
-                        }
-                      }
-                      if (!opened && context.mounted) {
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          const SnackBar(
-                            content: Text(
-                              'Could not open the website in your browser.',
-                            ),
-                          ),
-                        );
-                      }
-                    },
-                    icon: const Icon(Icons.open_in_new),
-                    label: Text('Open ${widget.title} website'),
+                    onPressed: openWebsite,
+                    icon: Icon(
+                      searchesOnPinterest && showsWebsitesInApp
+                          ? Icons.search
+                          : Icons.open_in_new,
+                    ),
+                    label: Text(
+                      searchesOnPinterest
+                          ? 'Search Pinterest'
+                          : 'Open ${widget.title} website',
+                    ),
                   ),
                 ],
               ),
