@@ -13,6 +13,7 @@ Native Flutter Android client for the shared Rust image-discovery engine. AMOLED
 - Scoped Android gallery saving and FileProvider sharing of completed permitted images; see [native export behavior and hosted verification](docs/ANDROID_EXPORTS.md). Attribution and source remain in history and share captions.
 - Persisted appearance/provider preferences, metadata filters, adjustable grid size, preference export/reset and a public thumbnail memory cache with budget, expiry and clear controls.
 - Read-only Pinterest Account Manager through an approved application's separately deployed OAuth service and external browser. Android Keystore-backed secure storage holds tokens; private results remain in memory and never enter public backups/cache.
+- Accountless Pinterest search shows Pinterest's own page inside the app through Android System WebView (`webview_flutter`). Cookies are cleared when the page closes. Safe Search and blocked tags do not apply there.
 
 The engine is pinned in rust/Cargo.toml and rust/Cargo.lock. Read the [provider matrix](https://github.com/Yasomi-Image-Search/Yasomi-Image-Search-Engine/blob/main/PROVIDERS.md) for real API availability and restrictions. A card does not imply a native adapter. Unknown ratings are hidden by default. Saving a public source bookmark does not imply image download permission.
 

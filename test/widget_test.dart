@@ -501,7 +501,7 @@ void main() {
     expect(open('pinterest', ' ').toString(), 'https://www.pinterest.com');
     expect(open('tumblr', 'moon').toString(), 'https://www.pinterest.com');
   });
-  testWidgets('Pinterest is listed and hands searches to the browser', (
+  testWidgets('Pinterest is listed and searched on its own page', (
     tester,
   ) async {
     await tester.pumpWidget(
