@@ -98,9 +98,7 @@ class _WebsitePageState extends State<WebsitePage> {
       ),
       body: failed
           ? Center(child: Text('${widget.title} could not be loaded.'))
-          : WebViewWidget(
-              controller: controller,
-            ),
+          : WebViewWidget(controller: controller),
     ),
   );
 }
